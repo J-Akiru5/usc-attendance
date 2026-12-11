@@ -158,6 +158,8 @@ surface; the task contracts are the agent-readable source.
 
 ## 6. Current state (2026-12-11)
 
+- **Current version:** `0.9.0-rc.1`, unreleased — see [`VERSION.md`](./VERSION.md)
+  for the 0.x policy, the 1.0.0 gate and the release checklist.
 - `ssot/enrollment` created from `develop` at `c413e9d`.
 - Local Docker Postgres is running on `localhost:5433` (`usc-enrollment-pg`);
   `compose.enrollment.yml` makes it reproducible.

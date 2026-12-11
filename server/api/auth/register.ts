@@ -57,27 +57,37 @@ export default defineApiHandler(async (event) => {
   }
   await audit('student_register_attempt', ipKey + emailKey)
 
-  // Existing account for this email?
+  // Existing account for this email? An imported/provisioned student has no
+  // auth link yet and is claimable; a real duplicate is refused.
   const existing = await prisma.user.findUnique({ where: { email: input.email } })
   if (existing) {
-    let staleUnverified = false
-    if (existing.role === STUDENT_ROLE) {
-      const { data: au } = await supabaseAdmin.auth.admin.getUserById(existing.id)
-      staleUnverified = !!au?.user && !au.user.email_confirmed_at
+    const claimable = existing.role === STUDENT_ROLE && existing.authId === null
+    if (!claimable) {
+      let staleUnverified = false
+      if (existing.role === STUDENT_ROLE && existing.authId) {
+        const { data: au } = await supabaseAdmin.auth.admin.getUserById(existing.authId)
+        staleUnverified = !!au?.user && !au.user.email_confirmed_at
+      }
+      if (!staleUnverified) {
+        await audit('student_register_duplicate', emailKey, { reason: 'email' })
+        return { message: GENERIC }
+      }
+      // A previous sign-up that never verified: replace it so the person can retry.
+      await prisma.user.delete({ where: { id: existing.id } })
+      if (existing.authId) await supabaseAdmin.auth.admin.deleteUser(existing.authId)
     }
-    if (!staleUnverified) {
-      await audit('student_register_duplicate', emailKey, { reason: 'email' })
-      return { message: GENERIC }
-    }
-    // A previous sign-up that never verified: replace it so the person can retry.
-    await prisma.user.delete({ where: { id: existing.id } })
-    await supabaseAdmin.auth.admin.deleteUser(existing.id)
   }
 
-  const takenNo = await prisma.studentProfile.findUnique({ where: { studentNo: input.studentNo } })
+  const takenNo = await prisma.studentProfile.findUnique({
+    where: { studentNo: input.studentNo },
+    include: { user: { select: { id: true, email: true, role: true, authId: true } } }
+  })
   if (takenNo) {
-    await audit('student_register_duplicate', emailKey, { reason: 'studentNo' })
-    return { message: GENERIC }
+    const sameClaimable = existing?.id === takenNo.userId && takenNo.user.authId === null
+    if (!sameClaimable) {
+      await audit('student_register_duplicate', emailKey, { reason: 'studentNo' })
+      return { message: GENERIC }
+    }
   }
 
   // Creates the (unconfirmed) auth user and returns the verification link.
@@ -93,35 +103,97 @@ export default defineApiHandler(async (event) => {
     return { message: GENERIC }
   }
 
+  // A provisioned student row is claimed in place: its internal id stays stable,
+  // so every historical attendance/fine/enrollment row keeps pointing at it.
+  const claim = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { email: input.email },
+        { studentProfile: { is: { studentNo: input.studentNo } } }
+      ],
+      authId: null,
+      role: STUDENT_ROLE
+    },
+    include: { studentProfile: true }
+  })
+
   try {
-    await prisma.user.create({
-      data: {
-        id: link.user.id,
-        email: input.email,
-        name: input.name,
-        position: 'Student',
-        role: STUDENT_ROLE,
-        mustChangePassword: false,
-        active: true,
-        // Demonstrable consent (plan §11.2): the version matters as much as the
-        // timestamp, because the notice will change.
-        consentAt: consent.consentAt,
-        consentVersion: consent.consentVersion,
-        consentSource: consent.consentSource,
-        studentProfile: {
-          create: {
+    if (claim) {
+      const profileUpdate = placement
+        ? {
             studentNo: input.studentNo,
-            program: placement?.programName ?? input.program,
-            collegeId: placement?.collegeId ?? null,
-            programId: placement?.programId ?? null,
-            yearLevel: placement?.yearLevel ?? null,
-            sectionId: placement?.sectionId ?? null
+            program: placement.programName,
+            collegeId: placement.collegeId,
+            programId: placement.programId,
+            yearLevel: placement.yearLevel,
+            sectionId: placement.sectionId
+          }
+        : {
+            studentNo: input.studentNo,
+            program: claim.studentProfile?.program ?? input.program
+          }
+
+      await prisma.user.update({
+        where: { id: claim.id },
+        data: {
+          authId: link.user.id,
+          email: input.email,
+          name: input.name,
+          position: 'Student',
+          role: STUDENT_ROLE,
+          mustChangePassword: false,
+          active: true,
+          provisioned: false,
+          claimedAt: new Date(),
+          consentAt: consent.consentAt,
+          consentVersion: consent.consentVersion,
+          consentSource: consent.consentSource,
+          studentProfile: claim.studentProfile
+            ? { update: profileUpdate }
+            : {
+                create: {
+                  studentNo: input.studentNo,
+                  program: placement?.programName ?? input.program,
+                  collegeId: placement?.collegeId ?? null,
+                  programId: placement?.programId ?? null,
+                  yearLevel: placement?.yearLevel ?? null,
+                  sectionId: placement?.sectionId ?? null
+                }
+              }
+        }
+      })
+      await audit('student_claimed', `|uid=${claim.id}|`, { userId: claim.id })
+    } else {
+      await prisma.user.create({
+        data: {
+          id: link.user.id,
+          authId: link.user.id,
+          email: input.email,
+          name: input.name,
+          position: 'Student',
+          role: STUDENT_ROLE,
+          mustChangePassword: false,
+          active: true,
+          // Demonstrable consent (plan §11.2): the version matters as much as the
+          // timestamp, because the notice will change.
+          consentAt: consent.consentAt,
+          consentVersion: consent.consentVersion,
+          consentSource: consent.consentSource,
+          studentProfile: {
+            create: {
+              studentNo: input.studentNo,
+              program: placement?.programName ?? input.program,
+              collegeId: placement?.collegeId ?? null,
+              programId: placement?.programId ?? null,
+              yearLevel: placement?.yearLevel ?? null,
+              sectionId: placement?.sectionId ?? null
+            }
           }
         }
-      }
-    })
+      })
+    }
   } catch (err) {
-    console.error('[register] database insert failed:', err instanceof Error ? err.message : err)
+    console.error('[register] database write failed:', err instanceof Error ? err.message : err)
     await supabaseAdmin.auth.admin.deleteUser(link.user.id).catch(() => {})
     return { message: GENERIC }
   }

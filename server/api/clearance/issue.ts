@@ -23,7 +23,21 @@ export default defineApiHandler(async (event) => {
 
   const student = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, role: true, studentProfile: { select: { studentNo: true } } }
+    select: {
+      id: true,
+      name: true,
+      role: true,
+      studentProfile: {
+        select: {
+          studentNo: true,
+          status: true,
+          studentType: true,
+          college: { select: { code: true, name: true } },
+          programRef: { select: { code: true, name: true } },
+          section: { select: { name: true } }
+        }
+      }
+    }
   })
   if (!student) throw new HttpError(404, 'Student not found')
 
@@ -60,7 +74,10 @@ export default defineApiHandler(async (event) => {
     targetType: 'clearance',
     targetId: created?.id ?? null,
     userId,
-    details: { coveredCentavos: created?.coveredCentavos ?? 0 },
+    details: {
+      coveredCentavos: created?.coveredCentavos ?? 0,
+      studentStatus: student.studentProfile?.status ?? null
+    },
     ...auditContext(event)
   })
 
@@ -72,5 +89,14 @@ export default defineApiHandler(async (event) => {
     link: '/fines'
   }).catch(() => {})
 
-  return respond(event, 201, { clearance: created, state })
+  return respond(event, 201, {
+    clearance: created,
+    state,
+    student: {
+      id: student.id,
+      name: student.name,
+      studentNo: student.studentProfile?.studentNo ?? null,
+      status: student.studentProfile?.status ?? null
+    }
+  })
 })

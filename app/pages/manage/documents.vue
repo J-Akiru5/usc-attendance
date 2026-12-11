@@ -232,6 +232,101 @@ async function loadEvents() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Canonical student audience preview (T-0027). A document that targets a class
+// uses the same filters as the student SSOT and the event audience — never a
+// copied list. This is a preview; the filing itself stays event-linked.
+// ---------------------------------------------------------------------------
+interface AudienceProgram { id: string, code: string, name: string, sections: Array<{ id: string, name: string, yearLevel: number }> }
+interface AudienceCollege { id: string, code: string, name: string, programs: AudienceProgram[] }
+interface AudienceCourse { id: string, code: string, title: string }
+interface AudienceOffering {
+  id: string
+  semesterId: string
+  courseId: string
+  courseCode: string
+  courseTitle: string
+  section: { id: string, name: string } | null
+}
+interface AudienceSemester { id: string, name: string, isCurrent: boolean }
+interface AudienceStudent {
+  id: string
+  name: string
+  studentNo: string | null
+  status: string | null
+  studentType: string | null
+  yearLevel: number | null
+  college: { id: string, code: string, name: string } | null
+  program: { id: string, code: string, name: string } | null
+  section: { id: string, name: string } | null
+}
+
+const audienceColleges = ref<AudienceCollege[]>([])
+const audienceCourses = ref<AudienceCourse[]>([])
+const audienceOfferings = ref<AudienceOffering[]>([])
+const audienceSemesters = ref<AudienceSemester[]>([])
+const audienceLoading = ref(false)
+const audienceError = ref('')
+const audiencePreview = ref<{ total: number, students: AudienceStudent[] } | null>(null)
+const audienceFilters = ref({
+  studentStatus: '',
+  collegeId: '',
+  programId: '',
+  yearLevel: '',
+  sectionId: '',
+  semesterId: '',
+  courseId: '',
+  offeringId: ''
+})
+
+const audiencePrograms = computed(() => audienceColleges.value.flatMap(college =>
+  college.programs.map(program => ({ ...program, collegeName: college.name }))
+))
+const audienceSections = computed(() => audienceColleges.value.flatMap(college =>
+  college.programs.flatMap(program => program.sections.map(section => ({
+    ...section,
+    programName: program.name
+  })))
+))
+const audienceOfferingChoices = computed(() => audienceOfferings.value.filter(offering =>
+  (!audienceFilters.value.semesterId || offering.semesterId === audienceFilters.value.semesterId)
+  && (!audienceFilters.value.courseId || offering.courseId === audienceFilters.value.courseId)
+))
+
+async function loadAudienceOptions() {
+  try {
+    const [academic, options] = await Promise.all([
+      api.get<{ colleges: AudienceCollege[] }>('/reference/academic'),
+      api.get<{ semesters: AudienceSemester[], courses: AudienceCourse[], offerings: AudienceOffering[] }>('/events/audience-options')
+    ])
+    audienceColleges.value = academic.colleges ?? []
+    audienceSemesters.value = options.semesters ?? []
+    audienceCourses.value = options.courses ?? []
+    audienceOfferings.value = options.offerings ?? []
+    audienceFilters.value.semesterId = audienceSemesters.value.find(semester => semester.isCurrent)?.id
+      ?? audienceSemesters.value[0]?.id
+      ?? ''
+  } catch {
+    // The audience preview is optional; the archive itself still works.
+  }
+}
+
+async function previewAudience() {
+  audienceLoading.value = true
+  audienceError.value = ''
+  try {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(audienceFilters.value)) {
+      if (value) params.set(key, value)
+    }
+    audiencePreview.value = await api.get<{ total: number, students: AudienceStudent[] }>(`/documents/audience?${params.toString()}`)
+  } catch (err: unknown) {
+    audienceError.value = err instanceof Error ? err.message : 'Could not resolve the audience'
+  } finally {
+    audienceLoading.value = false
+  }
+}
+
 async function fileDocument() {
   busy.value = true
   error.value = ''
@@ -519,7 +614,7 @@ onMounted(async () => {
   } catch (err: unknown) {
     error.value = err instanceof Error ? err.message : 'Could not load the filing types'
   }
-  await Promise.all([load(), loadEvents()])
+  await Promise.all([load(), loadEvents(), loadAudienceOptions()])
 })
 </script>
 
@@ -542,6 +637,157 @@ onMounted(async () => {
     <div v-if="notice" class="rounded-xl border-l-4 border-success bg-success/10 px-4 py-3 text-sm text-navy">
       {{ notice }}
     </div>
+
+    <!-- Canonical audience preview (T-0027): the same student filters as events. -->
+    <Card>
+      <CardContent class="p-6 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-semibold text-navy font-serif">
+            Student audience
+          </div>
+          <span class="text-xs text-slate">
+            Canonical student record — graduates and transferees stay readable but are not a live class
+          </span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="space-y-1">
+            <Label for="document-audience-status">Student status</Label>
+            <select
+              id="document-audience-status"
+              v-model="audienceFilters.studentStatus"
+              class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+            >
+              <option value="">
+                Every status
+              </option>
+              <option value="active">
+                Active
+              </option>
+              <option value="inactive">
+                Inactive
+              </option>
+              <option value="graduated">
+                Alumni
+              </option>
+              <option value="transferred">
+                Transferred
+              </option>
+              <option value="dropped">
+                Dropped
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <Label for="document-audience-program">Program</Label>
+            <select
+              id="document-audience-program"
+              v-model="audienceFilters.programId"
+              class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+            >
+              <option value="">
+                Every program
+              </option>
+              <option v-for="program in audiencePrograms" :key="program.id" :value="program.id">
+                {{ program.code }} · {{ program.name }}
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <Label for="document-audience-year">Year level</Label>
+            <select
+              id="document-audience-year"
+              v-model="audienceFilters.yearLevel"
+              class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+            >
+              <option value="">
+                Every year
+              </option>
+              <option v-for="year in [1, 2, 3, 4, 5, 6]" :key="year" :value="String(year)">
+                Year {{ year }}
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <Label for="document-audience-section">Section</Label>
+            <select
+              id="document-audience-section"
+              v-model="audienceFilters.sectionId"
+              class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+            >
+              <option value="">
+                Every section
+              </option>
+              <option v-for="section in audienceSections" :key="section.id" :value="section.id">
+                {{ section.name }} (Year {{ section.yearLevel }} · {{ section.programName }})
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <Label for="document-audience-semester">Semester</Label>
+            <select
+              id="document-audience-semester"
+              v-model="audienceFilters.semesterId"
+              class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+            >
+              <option value="">
+                Current term
+              </option>
+              <option v-for="semester in audienceSemesters" :key="semester.id" :value="semester.id">
+                {{ semester.name }}{{ semester.isCurrent ? ' · current' : '' }}
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <Label for="document-audience-course">Course</Label>
+            <select
+              id="document-audience-course"
+              v-model="audienceFilters.courseId"
+              class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+            >
+              <option value="">
+                Every course
+              </option>
+              <option v-for="course in audienceCourses" :key="course.id" :value="course.id">
+                {{ course.code }} · {{ course.title }}
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <Label for="document-audience-offering">Offering</Label>
+            <select
+              id="document-audience-offering"
+              v-model="audienceFilters.offeringId"
+              class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+            >
+              <option value="">
+                Every offering
+              </option>
+              <option v-for="offering in audienceOfferingChoices" :key="offering.id" :value="offering.id">
+                {{ offering.courseCode }}{{ offering.section ? ` · ${offering.section.name}` : '' }}
+              </option>
+            </select>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button :disabled="audienceLoading" @click="previewAudience">
+            {{ audienceLoading ? 'Resolving…' : 'Preview audience' }}
+          </Button>
+          <span v-if="audiencePreview" class="text-xs text-slate">
+            <span class="font-mono font-semibold text-navy">{{ audiencePreview.total }}</span> students match
+          </span>
+        </div>
+        <p v-if="audienceError" class="text-sm text-danger">
+          {{ audienceError }}
+        </p>
+        <p v-else-if="audiencePreview && audiencePreview.students.length > 0" class="text-xs text-slate">
+          {{ audiencePreview.students.slice(0, 8).map(student => student.studentNo ? `${student.studentNo} · ${student.name}` : student.name).join(' · ') }}
+          <span v-if="audiencePreview.students.length > 8"> · …</span>
+        </p>
+        <p v-else-if="audiencePreview" class="text-xs text-slate">
+          Nobody matches those filters.
+        </p>
+      </CardContent>
+    </Card>
 
     <!-- File a document -->
     <Card>

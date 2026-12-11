@@ -31,6 +31,7 @@ interface EventRow {
   signatures: { signed: number, rate: number }
 }
 interface GroupRow { key: string, label: string, expected: number, attended: number, rate: number }
+type GroupBy = 'collegeId' | 'yearLevel' | 'sectionId' | 'programId' | 'courseId'
 interface Timing { total: number, peakHour: number | null, buckets: Array<{ hour: number, count: number }> }
 interface RankedStudent { id: string, name: string, studentNo: string | null, yearLevel: number | null, section: string | null, attended: number }
 
@@ -42,7 +43,7 @@ const error = ref('')
 const overview = ref<Overview | null>(null)
 const events = ref<EventRow[]>([])
 const groups = ref<GroupRow[]>([])
-const groupBy = ref<'collegeId' | 'yearLevel' | 'sectionId'>('collegeId')
+const groupBy = ref<GroupBy>('collegeId')
 const timing = ref<Timing | null>(null)
 const top = ref<RankedStudent[]>([])
 const bottom = ref<RankedStudent[]>([])
@@ -268,6 +269,12 @@ onMounted(async () => {
               </option>
               <option value="sectionId">
                 By section
+              </option>
+              <option value="programId">
+                By program
+              </option>
+              <option value="courseId">
+                By course
               </option>
             </select>
           </div>

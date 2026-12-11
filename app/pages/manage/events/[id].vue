@@ -10,6 +10,7 @@ import LocationPicker from '@/components/ui/LocationPicker.vue'
 import { downloadAttendance, type ExportFormat } from '@/lib/download'
 import EventAccessPanel from '@/components/EventAccessPanel.vue'
 import CheckInWindowPanel from '@/components/CheckInWindowPanel.vue'
+import GeofenceCalibration from '@/components/enrollment/GeofenceCalibration.vue'
 import Input from '@/components/ui/Input.vue'
 import Label from '@/components/ui/Label.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -135,12 +136,199 @@ const audienceInfo = computed(() => {
     audienceYearLevel?: number | null
     audienceCollege?: { code: string, name: string } | null
     audienceSection?: { name: string } | null
+    audienceSemester?: { name: string } | null
+    audienceCourse?: { code: string, title: string } | null
+    audienceOffering?: { section?: { name: string } | null, course?: { code: string, title: string } | null } | null
   } | null
   if (!row || !row.audienceType || row.audienceType === 'all') return null
   if (row.audienceType === 'college') return row.audienceCollege ? `For ${row.audienceCollege.code || row.audienceCollege.name}` : 'For one college'
   if (row.audienceType === 'yearLevel') return `For year ${row.audienceYearLevel ?? '?'}`
+  if (row.audienceType === 'course') {
+    const course = row.audienceCourse ? `${row.audienceCourse.code} · ${row.audienceCourse.title}` : 'one course'
+    return row.audienceSemester ? `For ${course} in ${row.audienceSemester.name}` : `For ${course}`
+  }
+  if (row.audienceType === 'offering') {
+    const offering = row.audienceOffering?.course
+      ? `${row.audienceOffering.course.code}${row.audienceOffering.section?.name ? ` · ${row.audienceOffering.section.name}` : ''}`
+      : 'one offering'
+    return row.audienceSemester ? `For ${offering} in ${row.audienceSemester.name}` : `For ${offering}`
+  }
   return row.audienceSection ? `For ${row.audienceSection.name}` : 'For one section'
 })
+
+// ---------------------------------------------------------------------------
+// Audience editor (T-0026): course/offering options plus the live count the
+// same resolver returns to analytics and the fine run.
+// ---------------------------------------------------------------------------
+type AudienceDraftType = 'all' | 'college' | 'yearLevel' | 'section' | 'course' | 'offering'
+
+interface AudienceSemesterOption { id: string, name: string, isCurrent: boolean, startsOn: string, endsOn: string }
+interface AudienceCourseOption { id: string, code: string, title: string }
+interface AudienceOfferingOption {
+  id: string
+  semesterId: string
+  courseId: string
+  courseCode: string
+  courseTitle: string
+  yearLevel: number | null
+  section: { id: string, name: string } | null
+}
+interface AudienceOptions {
+  semesters: AudienceSemesterOption[]
+  courses: AudienceCourseOption[]
+  offerings: AudienceOfferingOption[]
+}
+interface AcademicProgramOption {
+  id: string
+  code: string
+  name: string
+  sections: Array<{ id: string, name: string, yearLevel: number }>
+}
+interface AcademicCollegeOption { id: string, code: string, name: string, programs: AcademicProgramOption[] }
+interface LiveAudience {
+  eventId: string
+  description: string
+  count: number
+  students: Array<{
+    id: string
+    name: string
+    studentNo: string | null
+    status: string | null
+    college: { id: string, code: string, name: string } | null
+    program: { id: string, code: string, name: string } | null
+    yearLevel: number | null
+    section: string | null
+    courseCount: number
+  }>
+}
+
+const audienceOptions = ref<AudienceOptions>({ semesters: [], courses: [], offerings: [] })
+const audienceColleges = ref<AcademicCollegeOption[]>([])
+const audienceOpen = ref(false)
+const audienceSaving = ref(false)
+const audienceError = ref('')
+const audienceNotice = ref('')
+const liveAudience = ref<LiveAudience | null>(null)
+const liveAudienceError = ref('')
+const audienceDraft = ref({
+  type: 'all' as AudienceDraftType,
+  collegeId: '',
+  yearLevel: '',
+  sectionId: '',
+  semesterId: '',
+  courseId: '',
+  offeringId: ''
+})
+
+const audienceSections = computed(() => audienceColleges.value.flatMap(college =>
+  college.programs.flatMap(program => program.sections.map(section => ({
+    ...section,
+    programName: program.name
+  })))
+))
+const audienceOfferings = computed(() => audienceOptions.value.offerings.filter(offering =>
+  !audienceDraft.value.semesterId || offering.semesterId === audienceDraft.value.semesterId
+))
+const audienceCourses = computed(() => {
+  const ids = new Set(audienceOfferings.value.map(offering => offering.courseId))
+  return audienceOptions.value.courses.filter(course => ids.has(course.id))
+})
+const currentSemesterOption = computed(() => audienceOptions.value.semesters.find(semester => semester.isCurrent) ?? null)
+
+function setAudienceDraftFromEvent() {
+  const row = events.currentEvent as unknown as {
+    audienceType?: string | null
+    audienceCollegeId?: string | null
+    audienceYearLevel?: number | null
+    audienceSectionId?: string | null
+    audienceSemesterId?: string | null
+    audienceCourseId?: string | null
+    audienceOfferingId?: string | null
+  } | null
+  const type = (row?.audienceType ?? 'all') as AudienceDraftType
+  audienceDraft.value = {
+    type: ['all', 'college', 'yearLevel', 'section', 'course', 'offering'].includes(type) ? type : 'all',
+    collegeId: row?.audienceCollegeId ?? '',
+    yearLevel: row?.audienceYearLevel ? String(row.audienceYearLevel) : '',
+    sectionId: row?.audienceSectionId ?? '',
+    semesterId: row?.audienceSemesterId ?? currentSemesterOption.value?.id ?? audienceOptions.value.semesters[0]?.id ?? '',
+    courseId: row?.audienceCourseId ?? '',
+    offeringId: row?.audienceOfferingId ?? ''
+  }
+}
+
+async function loadAudience() {
+  liveAudienceError.value = ''
+  try {
+    liveAudience.value = await api.get<LiveAudience>(`/events/${eventId.value}/audience`)
+  } catch (err: unknown) {
+    liveAudienceError.value = err instanceof Error ? err.message : 'Could not read the expected audience'
+  }
+}
+
+async function loadAudienceOptions() {
+  try {
+    const [options, academic] = await Promise.all([
+      api.get<AudienceOptions>('/events/audience-options'),
+      api.get<{ colleges: AcademicCollegeOption[] }>('/reference/academic')
+    ])
+    audienceOptions.value = {
+      semesters: options.semesters ?? [],
+      courses: options.courses ?? [],
+      offerings: options.offerings ?? []
+    }
+    audienceColleges.value = academic.colleges ?? []
+    if (!audienceDraft.value.semesterId) {
+      audienceDraft.value.semesterId = currentSemesterOption.value?.id ?? audienceOptions.value.semesters[0]?.id ?? ''
+    }
+  } catch {
+    // The picker stays empty; the current audience is still displayed.
+  }
+}
+
+function audiencePayload(): Record<string, unknown> {
+  const draft = audienceDraft.value
+  if (draft.type === 'all') return { audienceType: 'all' }
+  if (draft.type === 'college') return { audienceType: 'college', audienceCollegeId: draft.collegeId || null }
+  if (draft.type === 'yearLevel') return { audienceType: 'yearLevel', audienceYearLevel: draft.yearLevel ? Number(draft.yearLevel) : null }
+  if (draft.type === 'section') return { audienceType: 'section', audienceSectionId: draft.sectionId || null }
+  if (draft.type === 'course') {
+    return {
+      audienceType: 'course',
+      audienceSemesterId: draft.semesterId || null,
+      audienceCourseId: draft.courseId || null
+    }
+  }
+  return {
+    audienceType: 'offering',
+    audienceSemesterId: draft.semesterId || null,
+    audienceOfferingId: draft.offeringId || null
+  }
+}
+
+async function saveAudience() {
+  audienceSaving.value = true
+  audienceError.value = ''
+  audienceNotice.value = ''
+  try {
+    await api.put(`/events/${eventId.value}`, audiencePayload())
+    await Promise.all([events.fetchEvent(eventId.value), loadAudience()])
+    setAudienceDraftFromEvent()
+    audienceOpen.value = false
+    audienceNotice.value = 'Audience saved. The expected roster now resolves from the canonical student placement.'
+  } catch (err: unknown) {
+    audienceError.value = err instanceof Error ? err.message : 'Could not save the audience'
+  } finally {
+    audienceSaving.value = false
+  }
+}
+
+function openAudienceEditor() {
+  setAudienceDraftFromEvent()
+  audienceError.value = ''
+  audienceNotice.value = ''
+  audienceOpen.value = true
+}
 
 // Recurring series (plan §8.2): the master carries the rule, an instance links
 // back to it. The caption reads "Instance 3 of 12".
@@ -173,11 +361,16 @@ async function loadRegistrations() {
   }
 }
 
-onMounted(() => {
-  events.fetchEvent(eventId.value)
-  events.fetchAttendance(eventId.value)
+onMounted(async () => {
+  await Promise.all([
+    events.fetchEvent(eventId.value),
+    events.fetchAttendance(eventId.value),
+    loadAudienceOptions()
+  ])
+  setAudienceDraftFromEvent()
   void loadRegistrations()
   void loadSnapshot()
+  void loadAudience()
 })
 
 function formatDate(dateStr: string) {
@@ -305,6 +498,191 @@ function methodBadgeVariant(method: string) {
             :readonly="true"
             height="220px"
           />
+          <!--
+            Geofence calibration mount point (T-0025 / QR agent).
+            app/components/enrollment/GeofenceCalibration.vue is owned by the QR
+            stream; mount it here as <GeofenceCalibration :event-id="eventId" />
+            once that component exists. This integration build must not create it.
+          -->
+        </CardContent>
+      </Card>
+
+      <!-- Required audience (T-0026): canonical placement, course/offering aware. -->
+      <Card>
+        <CardContent class="p-6 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-semibold text-navy font-serif">
+              Who must attend
+            </div>
+            <Badge :variant="liveAudience && liveAudience.count > 0 ? 'success' : 'default'">
+              {{ liveAudience ? `${liveAudience.count} expected` : 'Reading roster…' }}
+            </Badge>
+          </div>
+          <p class="text-sm text-slate">
+            {{ liveAudience?.description ?? audienceInfo ?? 'All students' }}
+          </p>
+          <p v-if="liveAudienceError" class="text-sm text-danger">
+            {{ liveAudienceError }}
+          </p>
+          <p v-else-if="liveAudience" class="text-xs text-slate">
+            Resolved from the current term's enrollment, falling back to the student profile.
+            Graduated, transferred, dropped and inactive students keep their history but are excluded
+            from this roster.
+          </p>
+          <div v-if="audienceError" class="text-sm text-danger">
+            {{ audienceError }}
+          </div>
+          <div v-if="audienceNotice" class="text-sm text-success">
+            {{ audienceNotice }}
+          </div>
+
+          <button
+            v-if="auth.isStaff && !audienceOpen"
+            type="button"
+            class="text-xs font-semibold text-navy underline hover:underline"
+            @click="openAudienceEditor"
+          >
+            Edit audience…
+          </button>
+
+          <div v-if="audienceOpen" class="space-y-3 border-t border-line pt-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="space-y-1">
+                <Label for="event-audience-edit-type">Audience</Label>
+                <select
+                  id="event-audience-edit-type"
+                  v-model="audienceDraft.type"
+                  class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                >
+                  <option value="all">
+                    All students
+                  </option>
+                  <option value="college">
+                    One college
+                  </option>
+                  <option value="yearLevel">
+                    One year level
+                  </option>
+                  <option value="section">
+                    One section
+                  </option>
+                  <option value="course">
+                    One course
+                  </option>
+                  <option value="offering">
+                    One offering
+                  </option>
+                </select>
+              </div>
+              <div v-if="audienceDraft.type === 'college'" class="space-y-1">
+                <Label for="event-audience-edit-college">College</Label>
+                <select
+                  id="event-audience-edit-college"
+                  v-model="audienceDraft.collegeId"
+                  class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                >
+                  <option value="">
+                    Pick a college…
+                  </option>
+                  <option v-for="college in audienceColleges" :key="college.id" :value="college.id">
+                    {{ college.code ? `${college.code} · ${college.name}` : college.name }}
+                  </option>
+                </select>
+              </div>
+              <div v-if="audienceDraft.type === 'yearLevel'" class="space-y-1">
+                <Label for="event-audience-edit-year">Year level</Label>
+                <select
+                  id="event-audience-edit-year"
+                  v-model="audienceDraft.yearLevel"
+                  class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                >
+                  <option value="">
+                    Pick a year…
+                  </option>
+                  <option v-for="year in [1, 2, 3, 4, 5, 6]" :key="year" :value="String(year)">
+                    Year {{ year }}
+                  </option>
+                </select>
+              </div>
+              <div v-if="audienceDraft.type === 'section'" class="space-y-1">
+                <Label for="event-audience-edit-section">Section</Label>
+                <select
+                  id="event-audience-edit-section"
+                  v-model="audienceDraft.sectionId"
+                  class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                >
+                  <option value="">
+                    Pick a section…
+                  </option>
+                  <option v-for="section in audienceSections" :key="section.id" :value="section.id">
+                    {{ section.name }} (Year {{ section.yearLevel }} · {{ section.programName }})
+                  </option>
+                </select>
+              </div>
+              <div v-if="audienceDraft.type === 'course' || audienceDraft.type === 'offering'" class="space-y-1">
+                <Label for="event-audience-edit-semester">Semester</Label>
+                <select
+                  id="event-audience-edit-semester"
+                  v-model="audienceDraft.semesterId"
+                  class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                >
+                  <option value="">
+                    Current term
+                  </option>
+                  <option v-for="semester in audienceOptions.semesters" :key="semester.id" :value="semester.id">
+                    {{ semester.name }}{{ semester.isCurrent ? ' · current' : '' }}
+                  </option>
+                </select>
+              </div>
+              <div v-if="audienceDraft.type === 'course'" class="space-y-1">
+                <Label for="event-audience-edit-course">Course</Label>
+                <select
+                  id="event-audience-edit-course"
+                  v-model="audienceDraft.courseId"
+                  class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                >
+                  <option value="">
+                    Pick a course…
+                  </option>
+                  <option v-for="course in audienceCourses" :key="course.id" :value="course.id">
+                    {{ course.code }} · {{ course.title }}
+                  </option>
+                </select>
+              </div>
+              <div v-if="audienceDraft.type === 'offering'" class="space-y-1">
+                <Label for="event-audience-edit-offering">Offering</Label>
+                <select
+                  id="event-audience-edit-offering"
+                  v-model="audienceDraft.offeringId"
+                  class="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                >
+                  <option value="">
+                    Pick an offering…
+                  </option>
+                  <option v-for="offering in audienceOfferings" :key="offering.id" :value="offering.id">
+                    {{ offering.courseCode }}{{ offering.section ? ` · ${offering.section.name}` : '' }}
+                    {{ offering.yearLevel ? `· Year ${offering.yearLevel}` : '' }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <p class="text-xs text-slate">
+              Course audiences resolve every student with an enrolled line in any offering of that
+              course; offering audiences resolve only that class.
+            </p>
+            <div class="flex items-center gap-3">
+              <Button variant="default" :disabled="audienceSaving" @click="saveAudience">
+                {{ audienceSaving ? 'Saving…' : 'Save audience' }}
+              </Button>
+              <button
+                type="button"
+                class="text-xs text-slate hover:underline"
+                @click="audienceOpen = false"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -335,6 +713,15 @@ function methodBadgeVariant(method: string) {
         :event-id="eventId"
         :opens-at="events.currentEvent.checkInOpensAt"
         :closes-at="events.currentEvent.checkInClosesAt"
+      />
+
+      <GeofenceCalibration
+        v-if="auth.canManageSettings && events.currentEvent"
+        :event-id="eventId"
+        :lat="events.currentEvent.lat"
+        :lng="events.currentEvent.lng"
+        :radius-meters="events.currentEvent.radiusMeters"
+        @saved="events.fetchEvent(eventId)"
       />
 
       <!-- Expected roster (benchmark BC-4): the population reports and fines read. -->

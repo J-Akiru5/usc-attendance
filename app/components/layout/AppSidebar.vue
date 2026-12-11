@@ -13,6 +13,7 @@ const navItems = [
   { label: 'Check In', to: '/check-in', icon: '📍', roles: ['super_admin', 'staff', 'client'] },
   { label: 'Office Duty', to: '/duty', icon: '🏠', roles: ['super_admin', 'staff', 'client'] },
   { label: 'Scan QR', to: '/scan', icon: '📷', roles: ['super_admin', 'staff'] },
+  { label: 'Enrollment', to: '/manage/enrollment', icon: '📚', roles: ['super_admin', 'staff', 'client'] },
   { label: 'Students', to: '/manage/students', icon: '🎓', roles: ['super_admin'] },
   { label: 'Finance', to: '/manage/finance', icon: '💰', roles: ['super_admin', 'staff'] },
   { label: 'Academics', to: '/manage/academics', icon: '🏛', roles: ['super_admin', 'staff', 'client'], managers: true },

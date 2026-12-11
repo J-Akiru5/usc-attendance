@@ -78,6 +78,7 @@ export default defineApiHandler(async (event) => {
 
     const extras = await parseEventExtras(body)
     const audience = await parseAudience(prisma, body)
+    const audienceFields = audienceColumns(audience, { includeEnrollment: true })
 
     const start = new Date(String(date))
     const rruleText = typeof body.rrule === 'string' ? body.rrule.trim() : ''
@@ -96,7 +97,7 @@ export default defineApiHandler(async (event) => {
         radiusMeters: radiusValue,
         createdBy: user.id,
         ...extras,
-        ...audienceColumns(audience),
+        ...audienceFields,
         ...(series && { rrule: series.rrule, recurrenceIndex: 0 })
       },
       include: eventInclude
@@ -106,7 +107,10 @@ export default defineApiHandler(async (event) => {
     // (plan §8.2's acceptance — the calendar simply lists them).
     let occurrenceCount = 1
     if (series) {
-      const created = await createOccurrences(prisma, eventRow.id, series.dates, {
+      // The enrollment audience fields travel with the series too; instances
+      // created by the series utility keep them because the template is spread
+      // into each row.
+      const seriesTemplate = {
         title: eventRow.title,
         lat: latValue,
         lng: lngValue,
@@ -115,8 +119,9 @@ export default defineApiHandler(async (event) => {
         capacity: extras.capacity,
         registrationRequired: extras.registrationRequired,
         createdBy: user.id,
-        ...audienceColumns(audience)
-      })
+        ...audienceFields
+      }
+      const created = await createOccurrences(prisma, eventRow.id, series.dates, seriesTemplate)
       occurrenceCount = created + 1
       await auditWrite(prisma, {
         actor: user,

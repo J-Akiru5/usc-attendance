@@ -3,8 +3,8 @@ import { prisma } from '../../../utils/prisma'
 import { authenticate, requireStaff } from '../../../utils/auth'
 import { badRequest, defineApiHandler, HttpError, readJsonBody, respond } from '../../../utils/http'
 import { activeStudentPlacements, specFromEvent } from '../../../utils/audience'
-import { existingSnapshots, snapshotStatus, writeSnapshot } from '../../../utils/expected-data'
-import { planSnapshot, snapshotDue } from '../../../utils/expected'
+import { snapshotStatus, writeSnapshot } from '../../../utils/expected-data'
+import { planSnapshot, snapshotDue, type ExistingExpectedRow } from '../../../utils/expected'
 
 /**
  * GET /api/events/:id/snapshot — what is frozen for this event, if anything.
@@ -39,7 +39,10 @@ export default defineApiHandler(async (event) => {
       audienceType: true,
       audienceCollegeId: true,
       audienceYearLevel: true,
-      audienceSectionId: true
+      audienceSectionId: true,
+      audienceSemesterId: true,
+      audienceCourseId: true,
+      audienceOfferingId: true
     }
   })
   if (!row) throw new HttpError(404, 'Event not found')
@@ -62,7 +65,21 @@ export default defineApiHandler(async (event) => {
   }
   const refresh = body.refresh === true
 
-  const existing = (await existingSnapshots(prisma, [eventId])).get(eventId) ?? []
+  const existing: ExistingExpectedRow[] = await prisma.eventExpected.findMany({
+    where: { eventId },
+    select: {
+      userId: true,
+      source: true,
+      collegeId: true,
+      programId: true,
+      yearLevel: true,
+      sectionId: true,
+      semesterId: true,
+      courseId: true,
+      offeringId: true,
+      snapshotAt: true
+    }
+  })
 
   // An existing snapshot is the roster. Without an explicit refresh there is
   // nothing to compute and nothing to write.
@@ -83,8 +100,9 @@ export default defineApiHandler(async (event) => {
     }
   }
 
-  const members = await activeStudentPlacements(prisma)
-  const plan = planSnapshot({ eventId, spec: specFromEvent(row), members, existing, now })
+  const spec = specFromEvent(row)
+  const members = await activeStudentPlacements(prisma, spec.semesterId ?? undefined)
+  const plan = planSnapshot({ eventId, spec, members, existing, now })
   const written = await writeSnapshot(prisma, plan)
   const state = await snapshotStatus(prisma, eventId)
 

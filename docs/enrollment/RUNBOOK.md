@@ -52,6 +52,26 @@ docker run -d --name usc-enrollment-pg `
 Wait until `docker exec usc-enrollment-pg pg_isready -U usc -d usc_attendance`
 succeeds.
 
+### Native fallback (Docker engine hang)
+
+On 2026-12-11 Docker Desktop's Linux engine hung during a Postgres checkpoint;
+`docker kill` and `docker compose` stopped responding. A native Postgres 17
+cluster from the installed binaries was used as a fallback on port **5434**:
+
+```powershell
+$bin = 'C:\Users\Lenovo\.zenlabs\pgsql\pgsql\bin'
+$data = 'C:\Users\Lenovo\.local\opencode\pg-enrollment'
+$env:PATH = "$bin;$env:PATH"
+Start-Process -FilePath "$bin\postgres.exe" `
+  -ArgumentList @('-D', $data, '-p', '5434') `
+  -WindowStyle Hidden
+& "$bin\createdb.exe" -h 127.0.0.1 -p 5434 -U usc usc_attendance
+```
+
+Connection: `postgresql://usc@127.0.0.1:5434/usc_attendance?schema=public`
+(trust auth, local only). This is a fallback, not the default; the Docker
+volume is preserved. Never use the fallback for anything but local tests.
+
 ## 3. Environment
 
 The repository `.env` points at the shared Supabase database. **Override the

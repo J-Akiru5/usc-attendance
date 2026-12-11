@@ -1,5 +1,4 @@
-import type { AudienceLike } from './analytics'
-import { matchesAudience, type AudienceSpec, type AudienceType } from './audience'
+import { matchesAudience, type AudienceMember, type AudienceSpec, type AudienceType } from './audience'
 import { fineDeadline } from './fines'
 
 /**
@@ -19,7 +18,7 @@ import { fineDeadline } from './fines'
  */
 
 /** One person as they stood when the snapshot was taken. */
-export interface ExpectedMember extends AudienceLike {
+export interface ExpectedMember extends AudienceMember {
   userId: string
 }
 
@@ -27,11 +26,16 @@ export interface ExpectedMember extends AudienceLike {
 export interface ExpectedRow {
   eventId: string
   userId: string
-  /** The event's audience type at snapshot time: all | college | yearLevel | section. */
+  /** The event's audience type at snapshot time: all | college | yearLevel | section | course | offering. */
   source: AudienceType
   collegeId: string | null
+  programId: string | null
   yearLevel: number | null
   sectionId: string | null
+  /** The audience term and course/offering context (D-ENR-10). */
+  semesterId: string | null
+  courseId: string | null
+  offeringId: string | null
   snapshotAt: Date
 }
 
@@ -40,8 +44,12 @@ export interface ExistingExpectedRow {
   userId: string
   source: string
   collegeId: string | null
+  programId?: string | null
   yearLevel: number | null
   sectionId: string | null
+  semesterId?: string | null
+  courseId?: string | null
+  offeringId?: string | null
   snapshotAt: Date
 }
 
@@ -100,8 +108,12 @@ export function expectedRows(input: {
       userId: member.userId,
       source: input.spec.type,
       collegeId: member.collegeId ?? null,
+      programId: member.programId ?? null,
       yearLevel: member.yearLevel ?? null,
       sectionId: member.sectionId ?? null,
+      semesterId: input.spec.semesterId ?? null,
+      courseId: input.spec.courseId ?? null,
+      offeringId: input.spec.offeringId ?? null,
       snapshotAt: input.snapshotAt
     })
   }
@@ -172,10 +184,18 @@ export function planSnapshot(input: {
       const before = current.get(userId)
       if (!before) return false
       const after = desired.get(userId)!
+      // `programId`/`semesterId`/`courseId`/`offeringId` are optional on a
+      // read-back row for compatibility with snapshots written before the
+      // enrollment integration; when present they count, when absent the
+      // population/placement comparison is unchanged.
       return before.source !== after.source
         || before.collegeId !== after.collegeId
         || before.yearLevel !== after.yearLevel
         || before.sectionId !== after.sectionId
+        || (before.programId !== undefined && (before.programId ?? null) !== (after.programId ?? null))
+        || (before.semesterId !== undefined && (before.semesterId ?? null) !== (after.semesterId ?? null))
+        || (before.courseId !== undefined && (before.courseId ?? null) !== (after.courseId ?? null))
+        || (before.offeringId !== undefined && (before.offeringId ?? null) !== (after.offeringId ?? null))
     })
     .sort()
 

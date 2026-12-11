@@ -21,7 +21,19 @@ interface FineRow {
   paymentRef: string | null
   waiveReason: string | null
   servedAt?: string | null
-  user: { id: string, name: string, studentProfile: { studentNo: string, yearLevel: number | null } | null }
+  user: {
+    id: string
+    name: string
+    studentProfile: {
+      studentNo: string
+      status: string
+      studentType: string
+      yearLevel: number | null
+      college: { id: string, code: string, name: string } | null
+      programRef: { id: string, code: string, name: string } | null
+      section: { id: string, name: string } | null
+    } | null
+  }
   event: { id: string, title: string, date: string }
 }
 interface Summary { count: number, unpaid: number, unpaidCentavos: number, unpaidPesos: string, paidCentavos: number, waived: number }
@@ -33,7 +45,16 @@ const loading = ref(true)
 const error = ref('')
 const notice = ref('')
 const statusFilter = ref('unpaid')
+const studentStatusFilter = ref('')
 const busy = ref(false)
+
+const studentStatuses = [
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+  { value: 'graduated', label: 'Alumni' },
+  { value: 'transferred', label: 'Transferred' },
+  { value: 'dropped', label: 'Dropped' }
+] as const
 
 // The rules (managers only): rates in pesos, converted to centavos on save.
 const rule = ref({ absentPesos: '50', latePesos: '25', lateAfterMinutes: '30' })
@@ -110,7 +131,10 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const query = statusFilter.value ? `?status=${statusFilter.value}` : ''
+    const params = new URLSearchParams()
+    if (statusFilter.value) params.set('status', statusFilter.value)
+    if (studentStatusFilter.value) params.set('studentStatus', studentStatusFilter.value)
+    const query = params.toString() ? `?${params.toString()}` : ''
     const data = await api.get<{ fines: FineRow[], summary: Summary }>(`/fines${query}`)
     fines.value = data.fines ?? []
     summary.value = data.summary ?? null
@@ -119,6 +143,45 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+/** Canonical export: identity, status, placement and the fine itself. */
+function exportCsv() {
+  const header = [
+    'Student No', 'Student', 'Student status', 'Student type', 'College', 'Program', 'Year', 'Section',
+    'Event', 'Event date', 'Reason', 'Sanction', 'Amount (PHP)', 'Fine status', 'Issued'
+  ]
+  const escape = (value: unknown) => {
+    const text = String(value ?? '')
+    return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+  }
+  const lines = visible.value.map((fine) => {
+    const profile = fine.user.studentProfile
+    return [
+      profile?.studentNo ?? '',
+      fine.user.name,
+      profile?.status ?? '',
+      profile?.studentType ?? '',
+      profile?.college?.code ?? '',
+      profile?.programRef?.code ?? '',
+      profile?.yearLevel ?? '',
+      profile?.section?.name ?? '',
+      fine.event.title,
+      fine.event.date,
+      fine.kind,
+      fine.sanctionType ?? 'monetary',
+      (fine.amountCentavos / 100).toFixed(2),
+      fine.status,
+      fine.issuedAt
+    ].map(escape).join(',')
+  })
+  const blob = new Blob([[header.map(escape).join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'fines.csv'
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 async function loadRule() {
@@ -316,7 +379,7 @@ onMounted(async () => {
     </Card>
 
     <!-- Filter -->
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <label for="fines-status-filter" class="sr-only">Filter by status</label>
       <select
         id="fines-status-filter"
@@ -337,6 +400,28 @@ onMounted(async () => {
           Everything
         </option>
       </select>
+      <label for="fines-student-status-filter" class="sr-only">Filter by student status</label>
+      <select
+        id="fines-student-status-filter"
+        v-model="studentStatusFilter"
+        class="min-h-9 rounded-lg border border-line px-3 py-1.5 text-sm"
+        @change="load"
+      >
+        <option value="">
+          Every student status
+        </option>
+        <option v-for="status in studentStatuses" :key="status.value" :value="status.value">
+          {{ status.label }}
+        </option>
+      </select>
+      <button
+        type="button"
+        class="min-h-9 rounded-lg border border-line px-3 py-1.5 text-sm font-semibold text-navy disabled:opacity-50"
+        :disabled="visible.length === 0"
+        @click="exportCsv"
+      >
+        Export CSV
+      </button>
     </div>
 
     <!-- List -->
@@ -359,6 +444,9 @@ onMounted(async () => {
               <tr class="text-left text-xs uppercase tracking-wide text-slate border-b border-line">
                 <th class="py-2 pr-3">
                   Student
+                </th>
+                <th class="py-2 pr-3">
+                  Standing
                 </th>
                 <th class="py-2 pr-3">
                   Event
@@ -384,6 +472,17 @@ onMounted(async () => {
                     {{ fine.user.name }}
                   </NuxtLink>
                   <span v-if="fine.user.studentProfile" class="ml-2 font-mono text-xs text-slate">{{ fine.user.studentProfile.studentNo }}</span>
+                </td>
+                <td class="py-2 pr-3">
+                  <Badge v-if="fine.user.studentProfile" :variant="fine.user.studentProfile.status === 'active' ? 'success' : 'default'">
+                    {{ fine.user.studentProfile.status }}
+                  </Badge>
+                  <span v-else class="text-xs text-slate">—</span>
+                  <div v-if="fine.user.studentProfile" class="text-[10px] text-slate">
+                    {{ fine.user.studentProfile.programRef?.code ?? 'No program' }}
+                    <span v-if="fine.user.studentProfile.yearLevel">· Year {{ fine.user.studentProfile.yearLevel }}</span>
+                    <span v-if="fine.user.studentProfile.section">· {{ fine.user.studentProfile.section.name }}</span>
+                  </div>
                 </td>
                 <td class="py-2 pr-3">
                   <NuxtLink :to="`/manage/events/${fine.event.id}`" class="text-navy underline hover:underline">
