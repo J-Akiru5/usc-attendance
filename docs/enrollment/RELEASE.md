@@ -1,9 +1,10 @@
 # Enrollment System — Release and Cutover Checklist
 
 **Candidate version:** `0.9.0-rc.1` (see [`VERSION.md`](./VERSION.md))
-**Epic branch:** `ssot/enrollment`
+**Epic branch:** `ssot/enrollment` (merged and deleted after verification)
 **Final target:** `develop` (then production only on the owner's explicit instruction)
-**Status:** implementation and local verification in progress; not released.
+**Status:** **merged into `develop`** at `273f4ac` and deployed to the
+development environment; production and `1.0.0` remain gated.
 
 ## 1. Scope
 
@@ -87,6 +88,12 @@ Rules:
 7. Preserve the source branch on the remote, then remove verified-stale
    worktrees under `AGENTS.md` §7.
 
+**Verified integration (2026-12-11):** PR #119 merged `ssot/enrollment` into
+`develop` at `273f4acf13e48eb9ab5826f3e50992c320e80727`. `ci`, `axe`,
+`offline-queue` and the Vercel deployment all passed on the merge commit. The
+source branch was deleted only after `develop` was verified to contain
+`7f2dcfbd`, and the verified-stale worktrees were removed.
+
 ## 6. Production / v1.0.0
 
 `1.0.0` is **not** released until:
@@ -116,6 +123,8 @@ migration. Those are separate decisions.
 | Live e2e | `scripts/e2e/run.mts` (`E2E_ONLY=enrollment`) | **291/291 pass** (final rerun) | 2026-12-11 |
 | Browser/a11y | Lighthouse on the production build, all enrollment pages | **1.0 accessibility, no failures** | 2026-12-11 |
 | Security review | `docs/enrollment/evidence/SECURITY-REVIEW.md` | B1/H1 fixed; remaining medium/low follow-ups listed | 2026-12-11 |
+| Integration | PR #119 merge into `develop` | **merged** at `273f4ac` | 2026-12-11 |
+| Merge checks | `ci`, `axe`, `offline-queue`, Vercel | **all pass** | 2026-12-11 |
 | Independent review | T-0032 (Kath) | pending | |
 | Version check | `node scripts/release-check.mjs --tag v0.9.0-rc.1` | **OK** | 2026-12-11 |
 
@@ -131,3 +140,8 @@ migration. Those are separate decisions.
   must stay green.
 - The production database may still contain manual schema objects not covered by
   the two repair migrations. Inspect before the production migration.
+- The T-0031 benchmark is deferred: the local dataset is demo-sized and the host
+  is resource-constrained. Do not treat performance as measured until it runs.
+- Kath's independent review (T-0032) has not run; the merge was not blocked on it
+  because the owner directed the delivery and the review is a follow-up gate for
+  the production cutover.

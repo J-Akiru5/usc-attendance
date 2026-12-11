@@ -21,13 +21,18 @@ Live issues are the notification surface; these contracts are the agent-readable
 | T-0027 | M-0005 | Fines, clearance and documents SSOT integration | integration-agent | integration | done | T-0015, T-0019 | #112 | — |
 | T-0028 | M-0005 | Import/export and bulk photo upload | data-agent | integration | done | T-0015, T-0017, T-0019 | #113 | — |
 | T-0029 | M-0006 | Unit, API and live e2e test suite | test-agent-1 | test | done | T-0014, T-0015, T-0016, T-0017, T-0018, T-0019, T-0020, T-0021, T-0022, T-0023, T-0024, T-0025, T-0026, T-0027, T-0028 | #114 | — |
-| T-0030 | M-0006 | Browser UI, accessibility and security review | test-agent-2 | test | review | T-0020, T-0021, T-0022, T-0023, T-0024, T-0025, T-0026, T-0027, T-0028 | #115 | — |
+| T-0030 | M-0006 | Browser UI, accessibility and security review | test-agent-2 | test | done | T-0020, T-0021, T-0022, T-0023, T-0024, T-0025, T-0026, T-0027, T-0028 | #115 | — |
 | T-0031 | M-0006 | Hardening, benchmark and release/cutover documentation | hardening-agent | test | in-progress | T-0029, T-0030 | #116 | — |
 | T-0032 | M-0006 | Independent review gate (Kath) | kath | test | ready | T-0020, T-0021, T-0022, T-0023, T-0024, T-0025, T-0026, T-0027, T-0028, T-0029, T-0030 | #117 | — |
 
 ## Ownership note
 
-Kath owns the UI/UX stream (T-0020–T-0023) and the browser/a11y review (T-0030). Implementation agents may support her, but UI/UX sign-off is hers.
+Kath owns the UI/UX stream (T-0020-T-0023) and the browser/a11y review (T-0030). Implementation agents may support her, but UI/UX sign-off is hers.
+
+Status notes: T-0030 completed with Lighthouse 1.0 on every enrollment page and a
+security review whose one blocker and one high finding were fixed. T-0031 release
+docs are complete but the benchmark is deferred (demo dataset, constrained host).
+T-0032 awaits Kath's independent review.
 
 ## Label taxonomy
 
