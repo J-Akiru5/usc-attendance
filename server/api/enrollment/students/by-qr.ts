@@ -1,8 +1,9 @@
-import { getMethod, getQuery } from 'h3'
+import { getMethod, getQuery, setResponseHeader } from 'h3'
 import { prisma } from '../../../utils/prisma'
 import { authenticate } from '../../../utils/auth'
 import { badRequest, defineApiHandler, forbidden, HttpError, respond } from '../../../utils/http'
-import { auditContext, auditRead } from '../../../utils/audit'
+import { auditContext, auditRead, auditWrite } from '../../../utils/audit'
+import { assertScanBudget } from '../../../utils/rate-limit'
 import { hasCapability } from '../../../utils/rbac'
 import { requireEventScope } from '../../../utils/delegation'
 import { studentQrCredentialProblem, studentQrRefusal, studentQrSecret, verifyStudentQrToken } from '../../../utils/student-qr'
@@ -30,6 +31,8 @@ export default defineApiHandler(async (event) => {
   if (getMethod(event) !== 'GET') return respond(event, 405, { error: 'Method not allowed' })
 
   const actor = await authenticate(event)
+  setResponseHeader(event, 'Cache-Control', 'no-store')
+  await assertScanBudget(event, actor, prisma)
   const query = getQuery(event)
   const token = typeof query.token === 'string' ? query.token.trim() : ''
   const eventId = typeof query.eventId === 'string' ? query.eventId.trim() : ''
@@ -48,6 +51,17 @@ export default defineApiHandler(async (event) => {
     viaDelegation = scope.viaDelegation
   }
 
+  const auditRefusal = async (code: string, studentId: string | null = null): Promise<void> => {
+    await auditWrite(prisma, {
+      actor,
+      action: 'student_qr_profile_refused',
+      targetType: 'student',
+      targetId: studentId,
+      details: { code, surface: 'id_qr_scan', viaDelegation, eventId: eventId || null },
+      ...auditContext(event)
+    })
+  }
+
   const secret = studentQrSecret()
   if (!secret) {
     console.error('[student-qr] STUDENT_QR_SECRET and QR_SECRET are both unset — refusing profile lookup')
@@ -57,6 +71,7 @@ export default defineApiHandler(async (event) => {
   // Signature first: nothing is looked up for a token we did not issue.
   const verified = verifyStudentQrToken(token, secret)
   if (!verified.ok) {
+    await auditRefusal(verified.code)
     return respond(event, verified.code === 'malformed' ? 400 : 403, {
       error: verified.message,
       code: verified.code,
@@ -88,6 +103,7 @@ export default defineApiHandler(async (event) => {
   })
 
   if (!student || student.role !== 'student' || !student.studentProfile) {
+    await auditRefusal('unknown_credential')
     return respond(event, 403, {
       error: studentQrRefusal('unknown_credential').message,
       code: 'unknown_credential',
@@ -97,6 +113,7 @@ export default defineApiHandler(async (event) => {
 
   const credentialProblem = studentQrCredentialProblem(verified.payload, student.qrCredential, student.id)
   if (credentialProblem) {
+    await auditRefusal(credentialProblem.code, student.id)
     return respond(event, 403, { error: credentialProblem.message, code: credentialProblem.code, refusal: true })
   }
 

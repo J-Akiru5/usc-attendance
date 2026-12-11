@@ -66,6 +66,7 @@ const removeError = ref('')
 
 let matrixLoadId = 0
 let suppressMatrixWatch = false
+let bootstrapped = false
 
 const programOptions = computed(() => colleges.value.flatMap(college => college.programs.map(program => ({
   ...program,
@@ -168,6 +169,7 @@ async function bootstrap() {
   } finally {
     suppressMatrixWatch = false
     loadingReference.value = false
+    bootstrapped = true
   }
 }
 
@@ -178,7 +180,7 @@ function go(to: string) {
 }
 
 watch([selectedProgramId, yearLevel], () => {
-  if (suppressMatrixWatch) return
+  if (!bootstrapped || suppressMatrixWatch) return
   const maxYear = selectedProgram.value?.yearLevels ?? 1
   if (Number(yearLevel.value) > maxYear) {
     yearLevel.value = '1'

@@ -1,6 +1,7 @@
 import { getMethod, getRouterParam } from 'h3'
 import { prisma } from '../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../utils/auth'
+import { authenticate } from '../../../utils/auth'
+import { requireEnrollmentRead } from '../../../utils/enrollment'
 import { badRequest, defineApiHandler, HttpError, isUniqueViolation, notFound, readJsonBody, respond } from '../../../utils/http'
 import { requireSettingsManager } from '../../../utils/retention'
 import { courseDeleteProblem, parseCoursePatch } from '../../../utils/course-catalog'
@@ -40,7 +41,7 @@ export default defineApiHandler(async (event) => {
   const method = getMethod(event)
 
   if (method === 'GET') {
-    requireStaff(user)
+    requireEnrollmentRead(user)
     const course = await prisma.course.findUnique({
       where: { id },
       include: {

@@ -1,4 +1,4 @@
-import { getMethod, getRouterParam } from 'h3'
+import { getMethod, getRouterParam, setResponseHeader } from 'h3'
 import { prisma } from '../../../../utils/prisma'
 import { authenticate, type AuthUser } from '../../../../utils/auth'
 import { defineApiHandler, HttpError, notFound, respond } from '../../../../utils/http'
@@ -83,6 +83,7 @@ async function createCredential(studentId: string, actorId: string): Promise<{ c
 export default defineApiHandler(async (event) => {
   const method = getMethod(event)
   const actor = await authenticate(event)
+  setResponseHeader(event, 'Cache-Control', 'no-store')
   const id = getRouterParam(event, 'id') ?? ''
 
   if (method !== 'GET' && method !== 'POST') {
@@ -133,6 +134,14 @@ export default defineApiHandler(async (event) => {
       return respond(event, 201, serialize(student, issue.credential))
     }
 
+    await auditWrite(prisma, {
+      actor,
+      action: 'student_qr_existing_returned',
+      targetType: 'student',
+      targetId: id,
+      details: { version: issue.credential.version, surface: 'issue_idempotent' },
+      ...auditContext(event)
+    })
     return serialize(student, issue.credential)
   }
 

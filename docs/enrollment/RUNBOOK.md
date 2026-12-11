@@ -85,6 +85,16 @@ $env:DIRECT_URL=$env:DATABASE_URL
 Prisma reads `DIRECT_URL` as well as `DATABASE_URL`; set both. The Supabase URL
 and keys remain from `.env`, so auth still works.
 
+QR features also need `QR_SECRET` and (optionally) `STUDENT_QR_SECRET` in `.env`.
+If they are missing, the QR sheet and attendance QR endpoints return a clear
+"not configured" error. Generate local-only values without printing them:
+
+```powershell
+$qr = node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+$student = node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+Add-Content .env "`nQR_SECRET=$qr`nSTUDENT_QR_SECRET=$student"
+```
+
 ## 4. Migrations
 
 Apply the committed migrations to the local database:

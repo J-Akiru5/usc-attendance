@@ -91,6 +91,7 @@ watch(query, () => {
   activeIndex.value = -1
   if (query.value.trim().length < 2) {
     searchRequest += 1
+    loading.value = false
     results.value = []
     showResults.value = false
     return
@@ -98,20 +99,35 @@ watch(query, () => {
   void debouncedSearch()
 })
 
+watch(() => props.modelValue, (value) => {
+  if (value) return
+  searchRequest += 1
+  query.value = ''
+  results.value = []
+  loading.value = false
+  showResults.value = false
+  error.value = ''
+  activeIndex.value = -1
+})
+
 function selectStudent(student: EnrollmentStudent) {
+  searchRequest += 1
   emit('update:modelValue', student.id)
   emit('select', student)
   showResults.value = false
   results.value = []
+  loading.value = false
   error.value = ''
   activeIndex.value = -1
 }
 
 function clear() {
+  searchRequest += 1
   emit('update:modelValue', '')
   emit('select', null)
   query.value = ''
   results.value = []
+  loading.value = false
   showResults.value = false
   error.value = ''
 }
@@ -133,9 +149,9 @@ function onKeydown(event: KeyboardEvent) {
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
     moveActive(-1)
-  } else if (event.key === 'Enter' && activeIndex.value >= 0) {
+  } else if (event.key === 'Enter' && showResults.value) {
     event.preventDefault()
-    chooseActive()
+    if (activeIndex.value >= 0) chooseActive()
   } else if (event.key === 'Escape') {
     showResults.value = false
     activeIndex.value = -1

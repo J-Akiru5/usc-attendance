@@ -139,6 +139,7 @@ function close() {
     ref="dialog"
     class="w-full max-w-3xl rounded-2xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-black/50"
     :aria-labelledby="titleId"
+    :aria-busy="loading"
     @cancel.prevent="close"
     @click.self="close"
   >

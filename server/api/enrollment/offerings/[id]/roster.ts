@@ -1,6 +1,7 @@
 import { getMethod, getRouterParam } from 'h3'
 import { prisma } from '../../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../../utils/auth'
+import { authenticate } from '../../../../utils/auth'
+import { requireEnrollmentRead } from '../../../../utils/enrollment'
 import { badRequest, defineApiHandler, notFound, respond } from '../../../../utils/http'
 import { capacityState, groupRoster, rosterEntry, type RosterLineLike } from '../../../../utils/offerings'
 
@@ -14,7 +15,7 @@ import { capacityState, groupRoster, rosterEntry, type RosterLineLike } from '..
 export default defineApiHandler(async (event) => {
   if (getMethod(event) !== 'GET') return respond(event, 405, { error: 'Method not allowed' })
   const user = await authenticate(event)
-  requireStaff(user)
+  requireEnrollmentRead(user)
 
   const id = getRouterParam(event, 'id') ?? ''
   if (!id) throw badRequest('Offering id is required')

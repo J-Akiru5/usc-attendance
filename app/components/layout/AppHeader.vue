@@ -115,7 +115,6 @@ async function saveSettings() {
       <button
         type="button"
         class="flex items-center gap-3 text-left hover:opacity-80 transition-all p-1.5 rounded-lg hover:bg-paper"
-        aria-label="Account menu"
         :aria-expanded="dropdownOpen"
         @click="dropdownOpen = !dropdownOpen"
       >

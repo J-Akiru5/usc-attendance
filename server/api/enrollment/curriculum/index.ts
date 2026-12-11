@@ -1,7 +1,8 @@
 import { getMethod, getQuery } from 'h3'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../utils/auth'
+import { authenticate } from '../../../utils/auth'
+import { requireEnrollmentRead } from '../../../utils/enrollment'
 import { badRequest, defineApiHandler, HttpError, isUniqueViolation, notFound, readJsonBody, respond } from '../../../utils/http'
 import { requireSettingsManager } from '../../../utils/retention'
 import { parseEnrollmentYearLevel, parseTerm } from '../../../utils/enrollment-domain'
@@ -47,7 +48,7 @@ export default defineApiHandler(async (event) => {
   const method = getMethod(event)
 
   if (method === 'GET') {
-    requireStaff(user)
+    requireEnrollmentRead(user)
     const query = getQuery(event)
     const programId = strParam(query.programId)
     if (!programId) throw badRequest('programId is required')

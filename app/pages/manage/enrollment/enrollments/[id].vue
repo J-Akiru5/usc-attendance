@@ -97,7 +97,7 @@ const issues = computed(() => {
 })
 
 async function load() {
-  loading.value = true
+  loading.value = !enrollment.value
   error.value = ''
   try {
     const payload = await api.get<unknown>(`/enrollment/enrollments/${enrollmentId.value}`)
@@ -137,7 +137,7 @@ function openDropLine(line: EnrollmentLine) {
   dropLineOpen.value = true
 }
 
-async function confirmDropLine(reason: string) {
+async function confirmDropLine(reason: string, override: boolean) {
   const line = dropLineTarget.value
   if (!line) return
   dropLineBusy.value = true
@@ -145,7 +145,8 @@ async function confirmDropLine(reason: string) {
   try {
     const response = await api.patch<unknown>(`/enrollment/enrollments/${enrollmentId.value}/lines/${line.id}`, {
       status: 'dropped',
-      reason
+      reason,
+      override
     })
     const promoted = asRecord(asRecord(response).promoted)
     const promotedId = typeof promoted.id === 'string' ? promoted.id : ''
@@ -164,6 +165,7 @@ async function confirmDropLine(reason: string) {
 }
 
 async function finalizeEnrollment() {
+  if (!window.confirm('Finalize this term enrollment? The student will be marked enrolled for the semester.')) return
   actionBusy.value = true
   actionError.value = ''
   notice.value = ''
@@ -199,15 +201,15 @@ function openDropTerm() {
   dropTermOpen.value = true
 }
 
-async function confirmDropTerm(reason: string) {
+async function confirmDropTerm(reason: string, override: boolean) {
   dropTermBusy.value = true
   dropTermError.value = ''
   try {
     if (isDraft.value) {
-      await api.delete(`/enrollment/enrollments/${enrollmentId.value}`, { reason })
+      await api.delete(`/enrollment/enrollments/${enrollmentId.value}`, { reason, override })
       notice.value = 'Draft enrollment cancelled. The lines remain in the audit history.'
     } else {
-      await api.post(`/enrollment/enrollments/${enrollmentId.value}/drop`, { reason })
+      await api.post(`/enrollment/enrollments/${enrollmentId.value}/drop`, { reason, override })
       notice.value = 'Term enrollment dropped. The lines remain for the audit history.'
     }
     dropTermOpen.value = false
@@ -610,6 +612,7 @@ function dropLineDescription(line: EnrollmentLine | null): string {
         confirm-label="Drop course"
         :busy="dropLineBusy"
         :error="dropLineError"
+        allow-override
         @close="dropLineOpen = false"
         @confirm="confirmDropLine"
       />
@@ -624,6 +627,7 @@ function dropLineDescription(line: EnrollmentLine | null): string {
         :confirm-label="isDraft ? 'Cancel draft' : 'Drop term'"
         :busy="dropTermBusy"
         :error="dropTermError"
+        allow-override
         @close="dropTermOpen = false"
         @confirm="confirmDropTerm"
       />

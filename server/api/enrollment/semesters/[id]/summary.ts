@@ -1,6 +1,7 @@
 import { getMethod, getRouterParam } from 'h3'
 import { prisma } from '../../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../../utils/auth'
+import { authenticate } from '../../../../utils/auth'
+import { requireEnrollmentRead } from '../../../../utils/enrollment'
 import { badRequest, defineApiHandler, notFound, respond } from '../../../../utils/http'
 import { semesterSummary } from '../../../../utils/semesters'
 
@@ -10,7 +11,7 @@ import { semesterSummary } from '../../../../utils/semesters'
 export default defineApiHandler(async (event) => {
   if (getMethod(event) !== 'GET') return respond(event, 405, { error: 'Method not allowed' })
   const actor = await authenticate(event)
-  requireStaff(actor)
+  requireEnrollmentRead(actor)
 
   const id = getRouterParam(event, 'id') ?? ''
   if (!id) throw badRequest('Semester id is required')

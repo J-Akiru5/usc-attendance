@@ -85,7 +85,8 @@ Run this in order. A release is not ready until every item is true.
    names version `1.0.0`. For `0.x`, confirm the owner has approved the release.
 2. **Version files agree.** `VERSION`, `package.json` → `version`, the changelog
    heading and the intended tag all carry the same `X.Y.Z` (or
-   `X.Y.Z-rc.N`).
+   `X.Y.Z-rc.N`). Run `node scripts/release-check.mjs --tag vX.Y.Z`; it refuses a
+   mismatch and refuses `v1.0.0` while the version is still 0.x.
 3. **Changelog moved.** The entries for the release are under the version
    heading; `Unreleased` is empty or contains only genuinely later work. Every
    entry is true and cites a PR/commit only when it exists.

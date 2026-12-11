@@ -27,6 +27,11 @@ export default defineApiHandler(async (event) => {
   if (!existing) throw notFound('Event not found')
 
   const body = await readJsonBody(event) ?? {}
+  for (const [key, label] of [['lat', 'Latitude'], ['lng', 'Longitude'], ['radiusMeters', 'Radius']] as const) {
+    if (body[key] === null || body[key] === undefined || body[key] === '') {
+      throw badRequest(`${label} is required`)
+    }
+  }
   const lat = Number(body.lat)
   const lng = Number(body.lng)
   const radiusMeters = Number(body.radiusMeters)

@@ -363,6 +363,7 @@ function creditStatusVariant(status: string | undefined): 'default' | 'success' 
                       variant="ghost"
                       size="sm"
                       :disabled="removingCreditId === row.id"
+                      :aria-label="`Remove ${row.courseCode} credit`"
                       @click="removeCredit(row.id)"
                     >
                       {{ removingCreditId === row.id ? 'Removing…' : 'Remove' }}

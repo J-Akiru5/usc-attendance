@@ -11,7 +11,7 @@ import type {
   OfferingPayload,
   Semester
 } from './utils'
-import { OFFERING_STATUSES, semesterLabel } from './utils'
+import { OFFERING_STATUSES, meetingsOverlap, semesterLabel } from './utils'
 
 const props = defineProps<{
   open: boolean
@@ -88,9 +88,18 @@ const programChoices = computed(() => props.colleges.flatMap(college =>
     id: program.id,
     code: program.code,
     name: program.name,
-    collegeId: college.id
+    collegeId: college.id,
+    yearLevels: program.yearLevels
   }))
 ))
+
+const selectedProgram = computed(() =>
+  programChoices.value.find(program => program.id === form.value.programId) ?? null
+)
+
+const yearOptions = computed(() =>
+  Array.from({ length: selectedProgram.value?.yearLevels ?? 6 }, (_, index) => index + 1)
+)
 
 const selectedCourse = computed(() => courseOptions.value.find(course => course.id === form.value.courseId) ?? null)
 
@@ -113,7 +122,7 @@ function populate() {
     yearLevel: offering?.yearLevel ? String(offering.yearLevel) : (sectionChoice ? String(sectionChoice.yearLevel) : ''),
     sectionId: offering?.sectionId ?? '',
     instructorName: offering?.instructorName ?? '',
-    capacity: offering?.capacity ? String(offering.capacity) : '',
+    capacity: offering?.capacity !== null && offering?.capacity !== undefined ? String(offering.capacity) : '',
     status: offering?.status ?? 'open',
     notes: offering?.notes ?? ''
   }
@@ -179,7 +188,7 @@ function validate(): boolean {
   if (form.value.instructorName.trim().length > 120) {
     next.instructorName = 'Keep the instructor name under 120 characters.'
   }
-  if (form.value.capacity.trim()) {
+  if (String(form.value.capacity).trim()) {
     const value = Number(form.value.capacity)
     if (!Number.isInteger(value) || value < 0 || value > 1000) {
       next.capacity = 'Capacity must be a whole number between 0 and 1000, or empty for unlimited.'
@@ -194,12 +203,24 @@ function validate(): boolean {
       next[`meeting-${index}`] = 'The end time must be after the start time.'
     }
   })
+
+  for (let first = 0; first < meetings.value.length; first += 1) {
+    for (let second = first + 1; second < meetings.value.length; second += 1) {
+      const a = meetings.value[first]
+      const b = meetings.value[second]
+      if (!a || !b) continue
+      if (meetingsOverlap(a, b)) {
+        next.meetings = 'Two meetings in this offering overlap. Adjust the day or times.'
+      }
+    }
+  }
   errors.value = next
 
   const first = Object.keys(next)[0]
   if (first) {
     void nextTick(() => {
       const target = document.getElementById(fieldId(first))
+        ?? (first === 'meetings' ? dialog.value?.querySelector<HTMLElement>('input[type="time"]') : null)
         ?? dialog.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
       target?.focus()
     })
@@ -217,7 +238,7 @@ function submit() {
     collegeId: form.value.collegeId || null,
     yearLevel: form.value.yearLevel ? Number(form.value.yearLevel) : null,
     instructorName: form.value.instructorName.trim() || null,
-    capacity: form.value.capacity.trim() ? Number(form.value.capacity) : null,
+    capacity: String(form.value.capacity).trim() ? Number(form.value.capacity) : null,
     status: form.value.status,
     notes: form.value.notes.trim() || null,
     meetings: meetings.value.map(meeting => ({
@@ -245,6 +266,7 @@ const textareaClass = 'min-h-20 w-full rounded-lg border border-line bg-white px
     class="w-full max-w-2xl rounded-2xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-black/50"
     :aria-labelledby="titleId"
     :aria-describedby="descriptionId"
+    :aria-busy="saving"
     @cancel.prevent="close"
     @click.self="close"
   >
@@ -348,7 +370,7 @@ const textareaClass = 'min-h-20 w-full rounded-lg border border-line bg-white px
             <option value="">
               Any year
             </option>
-            <option v-for="year in [1, 2, 3, 4, 5, 6]" :key="year" :value="String(year)">
+            <option v-for="year in yearOptions" :key="year" :value="String(year)">
               Year {{ year }}
             </option>
           </select>

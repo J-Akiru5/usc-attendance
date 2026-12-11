@@ -210,6 +210,8 @@ export async function validateLine(
     enrollment: { id: string, userId: string, semesterId: string, totalUnits: number, status: string }
     offeringId: string
     override?: boolean
+    /** Import-update support: the line being replaced must not count as a duplicate or a seat. */
+    excludeLineId?: string
   }
 ): Promise<{
   offering: {
@@ -263,14 +265,20 @@ export async function validateLine(
   if (!student?.studentProfile) throw notFound('Student profile not found')
   if (offering.semesterId !== enrollment.semesterId) throw badRequest('That offering belongs to a different semester')
 
-  const [completed, credited, prerequisites, seats] = await Promise.all([
+  const [completed, credited, prerequisites, rawSeats] = await Promise.all([
     completedCourseIds(db, input.enrollment.userId),
     creditedCourseIds(db, input.enrollment.userId),
     prerequisiteCourseIds(db, offering.courseId),
     enrolledCount(db, offering.id)
   ])
 
-  const existingLines = enrollment.lines.map(lineLike)
+  const excluded = input.excludeLineId
+    ? enrollment.lines.find(line => line.id === input.excludeLineId)
+    : undefined
+  const existingLines = enrollment.lines
+    .filter(line => line.id !== input.excludeLineId)
+    .map(lineLike)
+  const seats = Math.max(0, rawSeats - (excluded?.status === 'enrolled' ? 1 : 0))
   const result = validateEnrollmentLine({
     offering: {
       id: offering.id,
@@ -337,6 +345,10 @@ async function addLineInTx(
 
   const override = typeof input.overrideReason === 'string' && input.overrideReason.trim().length > 0
   await assertWindow(enrollment.semester, override, 'add')
+
+  // Serialize adds for this offering inside the transaction so two officers
+  // cannot both pass the capacity check and oversubscribe the class.
+  await tx.$queryRaw`SELECT id FROM "course_offerings" WHERE id = ${input.offeringId} FOR UPDATE`
 
   const preview = await validateLine(tx, {
     enrollment: {

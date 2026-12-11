@@ -62,7 +62,7 @@ export function apiErrorMessage(error: unknown, action: string): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Your session has expired. Sign in again to continue.'
     if (error.status === 403) return `You do not have permission to ${action}. Staff accounts can view enrollment but cannot change it.`
-    if (error.status === 404) return 'That record could not be found. It may have been removed, or the enrollment API is still being deployed.'
+    if (error.status === 404) return 'That record could not be found. Refresh the page and try again.'
     if (error.status === 0) return 'You appear to be offline. Reconnect and try again.'
     if (error.status === 400 || error.status === 409 || error.status === 422) return error.message
   }

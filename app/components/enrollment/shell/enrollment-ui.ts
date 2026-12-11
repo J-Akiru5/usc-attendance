@@ -258,6 +258,29 @@ export function readList<T>(payload: unknown, ...keys: string[]): T[] {
   return []
 }
 
+/**
+ * Server tables return `{ rows, total, page, pageSize }`; some return a bare
+ * array. This is the one helper that normalizes both. Do not call `.rows` on a
+ * `readList` result — it is an array.
+ */
+export function readTable<T>(payload: unknown, ...keys: string[]): {
+  rows: T[]
+  total: number
+  page: number
+  pageSize: number
+} {
+  const rows = readList<T>(payload, ...keys)
+  const record = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? payload as Record<string, unknown>
+    : {}
+  const total = typeof record.total === 'number' && Number.isFinite(record.total) ? record.total : rows.length
+  const page = typeof record.page === 'number' && Number.isFinite(record.page) ? record.page : 1
+  const pageSize = typeof record.pageSize === 'number' && Number.isFinite(record.pageSize)
+    ? record.pageSize
+    : (rows.length || 1)
+  return { rows, total, page, pageSize }
+}
+
 export function readEntity<T>(payload: unknown, ...keys: string[]): T | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
   const record = payload as Record<string, unknown>

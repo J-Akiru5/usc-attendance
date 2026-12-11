@@ -160,9 +160,14 @@ surface; the task contracts are the agent-readable source.
 
 - **Current version:** `0.9.0-rc.1`, unreleased — see [`VERSION.md`](./VERSION.md)
   for the 0.x policy, the 1.0.0 gate and the release checklist.
-- `ssot/enrollment` created from `develop` at `c413e9d`.
-- Local Docker Postgres is running on `localhost:5433` (`usc-enrollment-pg`);
-  `compose.enrollment.yml` makes it reproducible.
+- `ssot/enrollment` is on GitHub. Checkpoints:
+  - `17245356` — SSOT docs, schema, migrations, pure domain rules, task board.
+  - `2ffd6b29` — student SSOT, semester configuration, enrollment engine,
+    admin UI, QR/ID, integration, import/export, version baseline.
+- Local database: Docker Desktop's engine hung during a Postgres checkpoint, so
+  the test loop uses a **native Postgres 17 cluster on `127.0.0.1:5434`**
+  (trust auth, local only). The Docker volume is preserved; the fallback is in
+  `RUNBOOK.md`.
 - Fresh-database migration replay works end-to-end: **37 migrations**, then the
   four colleges seed. Three baseline gaps were repaired additively:
   - `settings` table was in the Prisma schema but missing from migration history;
@@ -171,14 +176,42 @@ surface; the task contracts are the agent-readable source.
     `site_content`, `contact_submissions`) were missing from migration history.
   - Repair migrations: `20261016015000_baseline_repairs` and
     `20261210000000_baseline_cms`.
-- T-0013 is complete (issues #98 and #99 created, labels/milestones live).
-- T-0014 is in progress: schema, migration, pure domain helpers and 23 unit tests
-  are in place; the full typecheck/build gate is next.
-- Task board: #98–#117. UI tasks #105–#108 and the browser/a11y review #115 are
-  assigned to Kath.
-- The enrollment APIs, admin UI, QR, integration and import are **not built yet**.
-- Next: finish T-0014 verification, commit/push the SSOT foundation, then run
-  T-0015/T-0016 and the M2 streams in parallel.
+- Verification actually observed:
+  - `npm run typecheck` — **pass**
+  - `npm run typecheck:legacy` — **pass**
+  - `npx vitest run` — **44 files / 756 tests pass**
+  - `npm run build` — **pass** (final build 1m 18s) after all fixes.
+  - `scripts/enrollment/smoke.ts` — **11/11 checks pass** (auto-fill, duplicate,
+    max units, override, waitlist promotion, completion).
+  - Live HTTP e2e (`E2E_ONLY=enrollment`) — **291/291 checks pass**. The first
+    run found a partial-semester-PATCH defect; fixed in
+    `server/utils/retention.ts` and rerun green.
+  - Independent security review (`evidence/SECURITY-REVIEW.md`) found one
+    blocker (staff geofence bypass) and one high (import bypassing the engine).
+    Both are fixed and the suite was rerun **291/291**; remaining medium/low
+    findings are listed in the report as follow-ups.
+  - Lighthouse on the final production build: accessibility/best-practices/SEO
+    **1.0** with no failures on the overview, semesters, courses, curriculum,
+    offerings, enrollments, students, ID/QR and import pages.
+  - Browser smoke on a dedicated port: semesters create + activate, course
+    catalog listing, curriculum matrix, offering create with a meeting,
+    enrollment create with auto-fill, Student 360 placement, and QR sheet
+    generation. The first smoke found and fixed:
+    - dashboard chrome hydration mismatch (client-only authenticated shell);
+    - `readList(...).rows` envelope misuse in several UI pages;
+    - duplicate initial load watchers in offerings/curriculum;
+    - a port-3000 collision with another local Next.js app;
+    - Student 360 placement selects not initializing (watchEffect);
+    - missing local `QR_SECRET` / `STUDENT_QR_SECRET`.
+- Task board: #98–#118. UI tasks #105–#108, the browser/a11y review #115 and
+  Kath's independent review #117 are assigned to Kath.
+- Version baseline: `0.9.0-rc.1` in `VERSION` and `package.json`;
+  `CHANGELOG.md` reconstructs 0.1.0–0.9.0-rc.1. **1.0.0 is blocked until the
+  Campus Administrator's written approval is recorded in `VERSION.md`.**
+- Still running: live HTTP e2e suite (T-0029). Still to do: browser/a11y/security
+  review (T-0030), hardening/benchmark/release docs (T-0031), Kath review
+  (T-0032), final fresh build and migration replay, then SSOT → `develop` and
+  worktree cleanup under the verified-stale fast path.
 
 ## 7. How an agent starts
 

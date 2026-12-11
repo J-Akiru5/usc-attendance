@@ -1,6 +1,7 @@
 import { getMethod, getQuery } from 'h3'
 import { prisma } from '../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../utils/auth'
+import { authenticate } from '../../../utils/auth'
+import { requireEnrollmentRead } from '../../../utils/enrollment'
 import { defineApiHandler, respond } from '../../../utils/http'
 import { buildStudentWhere, STUDENT_LIST_SELECT } from '../../../utils/students'
 import { orderBy as orderByFor, parseTableQuery, skipTake } from '../../../utils/pagination'
@@ -16,7 +17,7 @@ import { orderBy as orderByFor, parseTableQuery, skipTake } from '../../../utils
 export default defineApiHandler(async (event) => {
   if (getMethod(event) !== 'GET') return respond(event, 405, { error: 'Method not allowed' })
   const actor = await authenticate(event)
-  requireStaff(actor)
+  requireEnrollmentRead(actor)
 
   const query = getQuery(event)
   const table = parseTableQuery(query, {

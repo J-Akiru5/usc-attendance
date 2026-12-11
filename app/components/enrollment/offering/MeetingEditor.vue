@@ -113,10 +113,33 @@ const rowIssues = computed<RowIssue[]>(() => {
 const warnings = computed(() => {
   const found: Array<{ key: string, label: string, meeting: string }> = []
   const seen = new Set<string>()
-  for (const row of rows.value) {
-    const meeting = toMeeting(row)
-    if (!Number.isFinite(meeting.startMinute) || !Number.isFinite(meeting.endMinute)) continue
-    if (meeting.startMinute >= meeting.endMinute) continue
+
+  const valid = rows.value
+    .map((row, index) => ({ index, meeting: toMeeting(row) }))
+    .filter(({ meeting }) =>
+      Number.isFinite(meeting.startMinute)
+      && Number.isFinite(meeting.endMinute)
+      && meeting.startMinute < meeting.endMinute
+    )
+
+  for (let first = 0; first < valid.length; first += 1) {
+    for (let second = first + 1; second < valid.length; second += 1) {
+      const a = valid[first]
+      const b = valid[second]
+      if (!a || !b) continue
+      if (!meetingsOverlap(a.meeting, b.meeting)) continue
+      const key = `self-${a.index}-${b.index}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      found.push({
+        key,
+        label: `Meeting ${b.index + 1}`,
+        meeting: formatMeeting(a.meeting)
+      })
+    }
+  }
+
+  for (const { meeting } of valid) {
     for (const other of props.otherMeetings) {
       if (other.meetings.some(candidate => meetingsOverlap(meeting, candidate))) {
         const key = `${other.label}-${meeting.dayOfWeek}-${meeting.startMinute}`
@@ -257,7 +280,7 @@ function rowErrorId(index: number) {
         </li>
       </ul>
       <p class="mt-1 text-xs">
-        This is a warning, not a refusal. The server checks the final schedule.
+        Meetings in the same offering cannot overlap. Overlaps with another class are shown here for review.
       </p>
     </div>
 

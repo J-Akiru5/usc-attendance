@@ -89,7 +89,7 @@ async function main() {
       meetings: { create: { dayOfWeek: 1, startMinute: 480, endMinute: 540, room: 'R1' } }
     }
   })
-  const offeringB = await prisma.courseOffering.create({
+  await prisma.courseOffering.create({
     data: {
       semesterId: semester.id,
       courseId: courseB.id,

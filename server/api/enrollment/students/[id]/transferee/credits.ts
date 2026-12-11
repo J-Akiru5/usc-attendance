@@ -1,6 +1,7 @@
 import { getMethod, getRouterParam } from 'h3'
 import { prisma } from '../../../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../../../utils/auth'
+import { authenticate } from '../../../../../utils/auth'
+import { requireEnrollmentRead } from '../../../../../utils/enrollment'
 import { badRequest, defineApiHandler, notFound, readJsonBody, respond } from '../../../../../utils/http'
 import { requireSettingsManager } from '../../../../../utils/retention'
 import { normalizeCourseCode, normalizeCourseTitle, parseUnits } from '../../../../../utils/enrollment-domain'
@@ -22,7 +23,7 @@ export default defineApiHandler(async (event) => {
   if (!record) throw notFound('Create the transferee record first')
 
   if (method === 'GET') {
-    requireStaff(actor)
+    requireEnrollmentRead(actor)
     const credits = await prisma.transferredCourse.findMany({
       where: { transfereeRecordId: record.id },
       orderBy: { createdAt: 'desc' }

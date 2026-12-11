@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, useId, watchEffect } from 'vue'
 import { api } from '@/lib/api'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
@@ -40,6 +40,9 @@ const sectionFieldId = `${uid}-section`
 const selectedCollege = computed(() => props.colleges.find(college => college.id === collegeId.value) ?? null)
 const programOptions = computed(() => selectedCollege.value?.programs ?? [])
 const selectedProgram = computed(() => programOptions.value.find(program => program.id === programId.value) ?? null)
+const yearOptions = computed(() =>
+  Array.from({ length: selectedProgram.value?.yearLevels ?? 6 }, (_, index) => index + 1)
+)
 const sectionOptions = computed(() => (selectedProgram.value?.sections ?? []).filter(section =>
   !yearLevel.value || String(section.yearLevel) === yearLevel.value
 ))
@@ -66,7 +69,9 @@ function syncFromProfile() {
   sectionId.value = section?.id ?? ''
 }
 
-watch(() => props.profile, syncFromProfile, { immediate: true, deep: true })
+// Tracks both the profile and the reference tree, so the selects are populated
+// whichever request finishes first.
+watchEffect(syncFromProfile)
 
 function onCollegeChange() {
   programId.value = ''
@@ -233,7 +238,7 @@ async function clearPlacement() {
               <option value="">
                 Not set
               </option>
-              <option v-for="year in [1, 2, 3, 4, 5, 6]" :key="year" :value="String(year)">
+              <option v-for="year in yearOptions" :key="year" :value="String(year)">
                 Year {{ year }}
               </option>
             </select>

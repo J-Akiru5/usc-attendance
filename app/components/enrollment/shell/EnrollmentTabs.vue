@@ -11,7 +11,12 @@ const tabs: Tab[] = [
   { label: 'Overview', to: '/manage/enrollment' },
   { label: 'Semesters', to: '/manage/enrollment/semesters' },
   { label: 'Courses', to: '/manage/enrollment/courses' },
-  { label: 'Curriculum', to: '/manage/enrollment/curriculum' }
+  { label: 'Curriculum', to: '/manage/enrollment/curriculum' },
+  { label: 'Offerings', to: '/manage/enrollment/offerings' },
+  { label: 'Enrollments', to: '/manage/enrollment/enrollments' },
+  { label: 'Students', to: '/manage/enrollment/students' },
+  { label: 'ID/QR', to: '/manage/enrollment/id-qr' },
+  { label: 'Import', to: '/manage/enrollment/import' }
 ]
 
 const route = useRoute()

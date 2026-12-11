@@ -23,6 +23,9 @@ export interface SeriesTemplate {
   audienceCollegeId: string | null
   audienceYearLevel: number | null
   audienceSectionId: string | null
+  audienceSemesterId?: string | null
+  audienceCourseId?: string | null
+  audienceOfferingId?: string | null
 }
 
 /** Parses + expands a rule, refusing anything that would create an ocean of events. */
@@ -118,7 +121,10 @@ export async function syncOccurrences(
     audienceType: template.audienceType,
     audienceCollegeId: template.audienceCollegeId,
     audienceYearLevel: template.audienceYearLevel,
-    audienceSectionId: template.audienceSectionId
+    audienceSectionId: template.audienceSectionId,
+    audienceSemesterId: template.audienceSemesterId,
+    audienceCourseId: template.audienceCourseId,
+    audienceOfferingId: template.audienceOfferingId
   }
 
   let created = 0

@@ -8,7 +8,6 @@ import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import CardContent from '@/components/ui/CardContent.vue'
 import CardHeader from '@/components/ui/CardHeader.vue'
-import CardTitle from '@/components/ui/CardTitle.vue'
 import Label from '@/components/ui/Label.vue'
 import OfferingFormDialog from '@/components/enrollment/offering/OfferingFormDialog.vue'
 import OfferingRosterPanel from '@/components/enrollment/offering/OfferingRosterPanel.vue'
@@ -62,6 +61,7 @@ const editing = ref<Offering | null>(null)
 const saving = ref(false)
 const formError = ref('')
 let loadRequest = 0
+let bootstrapped = false
 
 const rosterOpen = ref(false)
 const rosterOffering = ref<Offering | null>(null)
@@ -194,6 +194,8 @@ const debouncedSearch = useDebounceFn(() => {
 }, 300)
 
 watch(selectedSemesterId, () => {
+  if (!bootstrapped) return
+  notice.value = ''
   void loadOfferings()
 })
 
@@ -217,7 +219,8 @@ watch(() => filters.value.yearLevel, () => {
 
 onMounted(async () => {
   await Promise.all([loadSemesters(), loadReference()])
-  if (!selectedSemesterId.value) await loadOfferings()
+  bootstrapped = true
+  await loadOfferings()
 })
 
 function resetFilters() {
@@ -377,9 +380,9 @@ async function saveOffering(payload: OfferingPayload) {
 
     <Card>
       <CardHeader class="pb-3">
-        <CardTitle class="text-base">
+        <h2 class="text-base font-semibold leading-none tracking-tight text-navy">
           Semester
-        </CardTitle>
+        </h2>
       </CardHeader>
       <CardContent class="space-y-4">
         <div v-if="semesters.length === 0 && !loading" class="rounded-lg border border-line bg-paper px-4 py-3 text-sm text-slate">

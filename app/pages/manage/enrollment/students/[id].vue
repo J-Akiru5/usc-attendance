@@ -93,7 +93,7 @@ const clearanceLabel = computed(() => {
 })
 
 async function load() {
-  loading.value = true
+  loading.value = !data.value
   error.value = ''
   try {
     const payload = await api.get<unknown>(`/enrollment/students/${studentId.value}`)
@@ -201,7 +201,7 @@ function printProfile() {
             <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-xl font-bold" aria-hidden="true">
               {{ initials }}
             </div>
-            <div>
+            <div class="min-w-0">
               <div class="text-xs font-bold uppercase tracking-widest text-gold-soft">
                 Student 360
               </div>
@@ -214,7 +214,7 @@ function printProfile() {
                 <span>{{ profile?.programRef?.code ?? 'No program' }}</span>
                 <span>{{ profile?.yearLevel ? `Year ${profile.yearLevel}` : 'Year —' }}</span>
                 <span>{{ profile?.section?.name ?? 'No section' }}</span>
-                <span>{{ student.email ?? 'No email' }}</span>
+                <span class="break-all">{{ student.email ?? 'No email' }}</span>
               </div>
             </div>
           </div>

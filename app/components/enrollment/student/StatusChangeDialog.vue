@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue'
+import { nextTick, onMounted, ref, useId, watch } from 'vue'
 import Button from '@/components/ui/Button.vue'
 import Label from '@/components/ui/Label.vue'
 import { STUDENT_STATUSES, studentStatusLabel } from './utils'
@@ -51,6 +51,14 @@ watch(() => props.open, (open) => {
   }
 })
 
+onMounted(() => {
+  if (props.open) {
+    status.value = props.currentStatus
+    graduationYear.value = props.currentGraduationYear
+    void show()
+  }
+})
+
 function close() {
   if (props.busy) return
   emit('close')
@@ -87,6 +95,7 @@ function submit() {
     class="w-full max-w-md rounded-2xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-black/50"
     :aria-labelledby="titleId"
     :aria-describedby="descriptionId"
+    :aria-busy="busy"
     @cancel.prevent="close"
     @click.self="close"
   >

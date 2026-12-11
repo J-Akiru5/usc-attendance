@@ -1,6 +1,7 @@
 import { getMethod, getRouterParam } from 'h3'
 import { prisma } from '../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../utils/auth'
+import { authenticate } from '../../../utils/auth'
+import { requireEnrollmentRead } from '../../../utils/enrollment'
 import { badRequest, defineApiHandler, notFound, readJsonBody, respond } from '../../../utils/http'
 import { requireSettingsManager } from '../../../utils/retention'
 import type { OfferingStatus } from '../../../utils/enrollment-domain'
@@ -28,7 +29,7 @@ export default defineApiHandler(async (event) => {
   if (!existing) throw notFound('Offering not found')
 
   if (method === 'GET') {
-    requireStaff(user)
+    requireEnrollmentRead(user)
     const [enrolled, waitlisted] = await Promise.all([
       prisma.enrollmentCourse.count({ where: { offeringId: id, status: 'enrolled' } }),
       prisma.enrollmentCourse.count({ where: { offeringId: id, status: 'waitlisted' } })

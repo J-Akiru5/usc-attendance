@@ -47,9 +47,9 @@ function totalUnits(entries: CurriculumEntry[]): number {
       class="rounded-xl border border-line bg-paper-panel p-4 shadow-sm"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 :id="headingId(column.term)" class="text-sm font-semibold text-navy">
+        <h2 :id="headingId(column.term)" class="text-sm font-semibold text-navy">
           {{ termLabel(column.term) }}
-        </h3>
+        </h2>
         <Badge variant="default">
           {{ column.entries.length }} {{ column.entries.length === 1 ? 'course' : 'courses' }}
         </Badge>
@@ -111,7 +111,7 @@ function totalUnits(entries: CurriculumEntry[]): number {
           v-if="props.canManage"
           variant="outline"
           size="sm"
-          :aria-label="`Add a course to ${termLabel(column.term)}`"
+          :aria-label="`Add course to ${termLabel(column.term)}`"
           @click="emit('add', column.term)"
         >
           Add course

@@ -31,6 +31,16 @@ export default defineApiHandler(async (event) => {
   if (reason.length > 300) throw badRequest('The reason must be up to 300 characters')
 
   const now = new Date()
+  let graduatedAt: Date | null = null
+  if (status === 'graduated') {
+    if (body.graduatedAt === undefined || body.graduatedAt === null || body.graduatedAt === '') {
+      graduatedAt = now
+    } else {
+      graduatedAt = new Date(String(body.graduatedAt))
+      if (Number.isNaN(graduatedAt.getTime())) throw badRequest('Graduation date must be a valid date')
+    }
+  }
+
   const data: {
     status: string
     statusChangedAt: Date
@@ -42,9 +52,7 @@ export default defineApiHandler(async (event) => {
     status,
     statusChangedAt: now,
     statusNote: reason || null,
-    graduatedAt: status === 'graduated'
-      ? (body.graduatedAt ? new Date(String(body.graduatedAt)) : now)
-      : null,
+    graduatedAt,
     graduationYear: status === 'graduated'
       ? (typeof body.graduationYear === 'string' && body.graduationYear.trim()
           ? body.graduationYear.trim().slice(0, 12)

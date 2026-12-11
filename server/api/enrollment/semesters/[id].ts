@@ -1,6 +1,7 @@
 import { getMethod, getRouterParam } from 'h3'
 import { prisma } from '../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../utils/auth'
+import { authenticate } from '../../../utils/auth'
+import { requireEnrollmentRead } from '../../../utils/enrollment'
 import { badRequest, defineApiHandler, notFound, readJsonBody, respond } from '../../../utils/http'
 import { requireSettingsManager } from '../../../utils/retention'
 import {
@@ -52,7 +53,7 @@ export default defineApiHandler(async (event) => {
   const method = getMethod(event)
 
   if (method === 'GET') {
-    requireStaff(actor)
+    requireEnrollmentRead(actor)
     const row = await prisma.semester.findUnique({
       where: { id },
       include: { _count: { select: { offerings: true, enrollments: true, budgets: true } } }

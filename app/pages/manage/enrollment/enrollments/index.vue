@@ -41,7 +41,7 @@ const columns: DataTableColumn[] = [
   { key: 'totalUnits', label: 'Units' },
   { key: 'lines', label: 'Courses' },
   { key: 'updatedAt', label: 'Updated' },
-  { key: 'actions', label: '', hideable: false }
+  { key: 'actions', label: 'Actions', hideable: false }
 ]
 
 const semesters = ref<Semester[]>([])

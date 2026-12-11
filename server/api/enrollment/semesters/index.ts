@@ -1,6 +1,7 @@
 import { getMethod } from 'h3'
 import { prisma } from '../../../utils/prisma'
-import { authenticate, requireStaff } from '../../../utils/auth'
+import { authenticate } from '../../../utils/auth'
+import { requireEnrollmentRead } from '../../../utils/enrollment'
 import { defineApiHandler, readJsonBody, respond } from '../../../utils/http'
 import { requireSettingsManager } from '../../../utils/retention'
 import { assertNoOverlap, parseSemesterConfig } from '../../../utils/semesters'
@@ -15,7 +16,7 @@ export default defineApiHandler(async (event) => {
   const method = getMethod(event)
 
   if (method === 'GET') {
-    requireStaff(actor)
+    requireEnrollmentRead(actor)
     const semesters = await prisma.semester.findMany({
       orderBy: [{ isCurrent: 'desc' }, { startsOn: 'desc' }],
       include: {

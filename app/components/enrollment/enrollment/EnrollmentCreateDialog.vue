@@ -29,6 +29,8 @@ const selectedStudent = ref<EnrollmentStudent | null>(null)
 const semesterId = ref('')
 const sectionId = ref('')
 const autoFill = ref(true)
+const overrideWindow = ref(false)
+const overrideReason = ref('')
 const saving = ref(false)
 const error = ref('')
 const fieldErrors = ref<Record<string, string>>({})
@@ -37,6 +39,8 @@ const descriptionId = `${uid}-description`
 const semesterFieldId = `${uid}-semester`
 const sectionFieldId = `${uid}-section`
 const autoFillId = `${uid}-auto-fill`
+const overrideId = `${uid}-override`
+const overrideReasonId = `${uid}-override-reason`
 
 const studentProfile = computed(() => selectedStudent.value?.studentProfile ?? null)
 
@@ -65,6 +69,8 @@ function reset() {
   semesterId.value = props.defaultSemesterId
   sectionId.value = ''
   autoFill.value = true
+  overrideWindow.value = false
+  overrideReason.value = ''
   error.value = ''
   fieldErrors.value = {}
 }
@@ -91,10 +97,15 @@ onMounted(() => {
   }
 })
 
+watch(overrideWindow, (value) => {
+  if (value) autoFill.value = false
+})
+
 function onStudentSelected(student: EnrollmentStudent | null) {
   selectedStudent.value = student
   studentId.value = student?.id ?? ''
   sectionId.value = ''
+  autoFill.value = !student || (student.studentProfile?.studentType ?? 'regular') === 'regular'
   if (student && !semesterId.value) semesterId.value = props.defaultSemesterId
   clearField('studentId')
 }
@@ -110,8 +121,13 @@ function validate(): boolean {
   const next: Record<string, string> = {}
   if (!studentId.value) next.studentId = 'Choose the student to enroll.'
   if (!semesterId.value) next.semesterId = 'Choose the semester.'
-  if (autoFill.value && !sectionId.value) {
+  if (sectionId.value && !sectionOptions.value.some(section => section.id === sectionId.value)) {
+    next.sectionId = 'Choose the block section again.'
+  } else if (autoFill.value && !sectionId.value) {
     next.sectionId = 'Choose a block section to auto-fill its curriculum, or turn auto-fill off.'
+  }
+  if (overrideWindow.value && overrideReason.value.trim().length < 3) {
+    next.overrideReason = 'Record a short reason for enrolling outside the window.'
   }
   fieldErrors.value = next
   if (Object.keys(next).length > 0) {
@@ -119,7 +135,8 @@ function validate(): boolean {
     void nextTick(() => {
       if (first === 'studentId') dialog.value?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
       else if (first === 'semesterId') document.getElementById(semesterFieldId)?.focus()
-      else document.getElementById(sectionFieldId)?.focus()
+      else if (first === 'sectionId') document.getElementById(sectionFieldId)?.focus()
+      else document.getElementById(overrideReasonId)?.focus()
     })
     return false
   }
@@ -141,12 +158,10 @@ async function submit() {
       userId: studentId.value,
       semesterId: semesterId.value,
       sectionId: sectionId.value || null,
-      ...(hasFullPlacement && {
-        programId,
-        collegeId,
-        yearLevel
-      }),
-      autoFill: autoFill.value
+      ...(hasFullPlacement ? { programId, collegeId, yearLevel } : {}),
+      isIrregular: !sectionId.value,
+      autoFill: autoFill.value,
+      overrideReason: overrideWindow.value ? overrideReason.value.trim() : null
     })
     emit('created', createdEnrollmentId(response))
   } catch (err: unknown) {
@@ -168,6 +183,7 @@ function close() {
     class="w-full max-w-lg rounded-2xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-black/50"
     :aria-labelledby="titleId"
     :aria-describedby="descriptionId"
+    :aria-busy="saving"
     @cancel.prevent="close"
     @click.self="close"
   >
@@ -192,7 +208,11 @@ function close() {
       </div>
 
       <div v-if="error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
-        {{ error }}
+        <p>{{ error }}</p>
+        <p v-if="autoFill" class="mt-1 text-xs">
+          If the block curriculum could not be added, try again with auto-fill off and add the courses from the
+          enrollment detail page.
+        </p>
       </div>
 
       <div v-if="Object.keys(fieldErrors).length > 0" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
@@ -289,14 +309,49 @@ function close() {
           v-model="autoFill"
           type="checkbox"
           class="mt-1"
-          :disabled="saving"
+          :disabled="saving || overrideWindow"
         >
         <label :for="autoFillId" class="text-sm text-navy">
           Add the block curriculum courses automatically
           <span class="block text-xs font-normal text-slate">
             Uses the selected section's program, year and term. You can add or drop lines afterwards.
+            <span v-if="overrideWindow"> Turn off the window override to auto-fill.</span>
           </span>
         </label>
+      </div>
+
+      <div class="flex items-start gap-2">
+        <input
+          :id="overrideId"
+          v-model="overrideWindow"
+          type="checkbox"
+          class="mt-1"
+          :disabled="saving"
+        >
+        <label :for="overrideId" class="text-sm text-navy">
+          Enroll outside the configured window
+          <span class="block text-xs font-normal text-slate">
+            A manager override. Record the reason below; it is stored on the enrollment and in the audit log.
+          </span>
+        </label>
+      </div>
+
+      <div v-if="overrideWindow" class="space-y-1">
+        <Label :for="overrideReasonId">Override reason</Label>
+        <textarea
+          :id="overrideReasonId"
+          v-model="overrideReason"
+          rows="2"
+          maxlength="300"
+          placeholder="Why is this enrollment outside the window?"
+          class="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink placeholder:text-slate focus:outline-none focus:ring-2 focus:ring-navy/20"
+          :disabled="saving"
+          :aria-invalid="!!fieldErrors.overrideReason"
+          :aria-describedby="fieldErrors.overrideReason ? `${uid}-override-error` : undefined"
+        />
+        <p v-if="fieldErrors.overrideReason" :id="`${uid}-override-error`" class="text-xs text-danger">
+          {{ fieldErrors.overrideReason }}
+        </p>
       </div>
 
       <div class="flex flex-wrap justify-end gap-2 border-t border-line pt-4">

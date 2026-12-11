@@ -5,6 +5,7 @@ import { badRequest, defineApiHandler, HttpError, noContent, notFound, readJsonB
 import { hasEventScope } from '../../utils/delegation'
 import { planOccurrences, syncOccurrences } from '../../utils/event-series'
 import { audienceColumns, parseAudience, specFromEvent } from '../../utils/audience'
+import { requireSettingsManager } from '../../utils/retention'
 import { auditContext, auditWrite } from '../../utils/audit'
 
 /** The calendar/registration fields (plan §8.2) an update may carry. */
@@ -100,6 +101,13 @@ export default defineApiHandler(async (event) => {
 
     const body = await readJsonBody(event) ?? {}
     const { title, date, lat, lng, radiusMeters } = body
+
+    // Geofence changes are manager-only and audited by the dedicated route.
+    // The general event edit must not become a side door around that control.
+    if (lat !== undefined || lng !== undefined || radiusMeters !== undefined) {
+      requireSettingsManager(user)
+    }
+
     const extras = await parseExtras(body)
 
     const existing = await prisma.event.findUnique({
@@ -133,6 +141,15 @@ export default defineApiHandler(async (event) => {
         category: { select: { id: true, code: true, name: true, color: true } },
         _count: { select: { attendance: true, occurrences: true } }
       }
+    })
+
+    await auditWrite(prisma, {
+      actor: user,
+      action: 'event_updated',
+      targetType: 'event',
+      targetId: id,
+      details: { fields: Object.keys(body) },
+      ...auditContext(event)
     })
 
     // A rule change re-writes the series (plan §8.2); instances that already hold

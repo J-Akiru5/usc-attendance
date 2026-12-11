@@ -262,7 +262,7 @@ onUnmounted(() => {
             <Label for="qr-sheet-semester">
               Semester
             </Label>
-            <select id="qr-sheet-semester" v-model="semesterId" class="w-full rounded-lg border border-line px-3 py-2 text-sm">
+            <select id="qr-sheet-semester" v-model="semesterId" class="w-full rounded-lg border border-line px-3 py-2 text-sm text-ink">
               <option value="">
                 Any semester
               </option>
@@ -275,7 +275,7 @@ onUnmounted(() => {
             <Label for="qr-sheet-section">
               Section
             </Label>
-            <select id="qr-sheet-section" v-model="sectionId" class="w-full rounded-lg border border-line px-3 py-2 text-sm">
+            <select id="qr-sheet-section" v-model="sectionId" class="w-full rounded-lg border border-line px-3 py-2 text-sm text-ink">
               <option value="">
                 Any section
               </option>
@@ -288,7 +288,7 @@ onUnmounted(() => {
             <Label for="qr-sheet-course">
               Course
             </Label>
-            <select id="qr-sheet-course" v-model="courseId" class="w-full rounded-lg border border-line px-3 py-2 text-sm">
+            <select id="qr-sheet-course" v-model="courseId" class="w-full rounded-lg border border-line px-3 py-2 text-sm text-ink">
               <option value="">
                 Any course
               </option>
@@ -360,7 +360,7 @@ onUnmounted(() => {
             id="qr-student-search"
             v-model="studentQuery"
             type="search"
-            class="min-w-0 flex-1 rounded-lg border border-line px-3 py-2 text-sm"
+            class="min-w-0 flex-1 rounded-lg border border-line px-3 py-2 text-sm text-ink"
             placeholder="Name or student number"
           >
           <Button type="submit" :disabled="studentBusy">

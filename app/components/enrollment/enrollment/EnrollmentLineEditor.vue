@@ -94,7 +94,8 @@ const selectedConflicts = computed(() => {
   const meetings = offering.meetings ?? []
   const conflicts: Array<{ code: string, meeting: Meeting }> = []
   for (const line of props.existingLines) {
-    if (line.status === 'dropped' || !line.offering) continue
+    if (line.status !== 'enrolled' && line.status !== 'waitlisted') continue
+    if (!line.offering) continue
     const otherMeetings = line.offering.meetings ?? []
     const meeting = meetings.find(one => otherMeetings.some(other => meetingsOverlap(one, other)))
     if (meeting) {

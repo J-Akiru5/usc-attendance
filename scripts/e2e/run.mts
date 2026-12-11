@@ -391,11 +391,18 @@ async function main(): Promise<void> {
     await waitForServer(baseUrl, 600000)
     console.log('[e2e] dev server ready')
 
-    const suites = ['export.e2e.mts', 'delegation.e2e.mts', 'academic.e2e.mts', 'rbac.e2e.mts', 'tables.e2e.mts', 'events.e2e.mts', 'registrations.e2e.mts', 'recurrence.e2e.mts', 'scanner.e2e.mts', 'offline.e2e.mts', 'scan-integrity.e2e.mts', 'audience.e2e.mts', 'notifications.e2e.mts', 'announcements.e2e.mts', 'fines.e2e.mts', 'excuses.e2e.mts', 'documents.e2e.mts', 'document-redaction.e2e.mts', 'payments.e2e.mts', 'cancellation.e2e.mts', 'analytics.e2e.mts', 'roster-freeze.e2e.mts', 'health.e2e.mts', 'retention.e2e.mts', 'students.e2e.mts', 'privacy.e2e.mts', 'audit.e2e.mts']
+    const suites = ['export.e2e.mts', 'delegation.e2e.mts', 'academic.e2e.mts', 'rbac.e2e.mts', 'tables.e2e.mts', 'events.e2e.mts', 'registrations.e2e.mts', 'recurrence.e2e.mts', 'scanner.e2e.mts', 'offline.e2e.mts', 'scan-integrity.e2e.mts', 'audience.e2e.mts', 'notifications.e2e.mts', 'announcements.e2e.mts', 'fines.e2e.mts', 'excuses.e2e.mts', 'documents.e2e.mts', 'document-redaction.e2e.mts', 'payments.e2e.mts', 'cancellation.e2e.mts', 'analytics.e2e.mts', 'roster-freeze.e2e.mts', 'health.e2e.mts', 'retention.e2e.mts', 'students.e2e.mts', 'privacy.e2e.mts', 'audit.e2e.mts', 'enrollment.e2e.mts']
     // A stalled database call can freeze one suite for an hour. E2E_ONLY lets a
     // long run be split into chunks, so a stall costs a chunk rather than the batch.
+    // Entries may be an exact file, a suite name without `.e2e.mts`, or a prefix
+    // (`E2E_ONLY=enrollment` selects every enrollment suite).
     const only = (process.env.E2E_ONLY ?? '').split(',').map(entry => entry.trim()).filter(Boolean)
-    const selected = only.length > 0 ? suites.filter(suite => only.includes(suite)) : suites
+    const selected = only.length > 0
+      ? suites.filter((suite) => {
+          const name = suite.replace(/\.e2e\.mts$/, '')
+          return only.some(entry => suite === entry || name === entry || suite.startsWith(entry))
+        })
+      : suites
     if (only.length > 0) console.log(`[e2e] running ${selected.length} selected suite(s): ${selected.join(', ')}`)
     const failures: string[] = []
     for (const suite of selected) {

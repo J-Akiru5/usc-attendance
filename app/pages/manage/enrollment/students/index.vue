@@ -33,7 +33,7 @@ const columns: DataTableColumn[] = [
   { key: 'section', label: 'Section' },
   { key: 'type', label: 'Type' },
   { key: 'status', label: 'Status' },
-  { key: 'actions', label: '', hideable: false }
+  { key: 'actions', label: 'Actions', hideable: false }
 ]
 
 const colleges = ref<AcademicCollege[]>([])
