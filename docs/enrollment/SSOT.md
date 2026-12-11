@@ -160,10 +160,14 @@ surface; the task contracts are the agent-readable source.
 
 - **Current version:** `0.9.0-rc.1`, unreleased — see [`VERSION.md`](./VERSION.md)
   for the 0.x policy, the 1.0.0 gate and the release checklist.
-- `ssot/enrollment` is on GitHub. Checkpoints:
+- **Merged into `develop` on 2026-12-11 via PR #119** at merge commit
+  `273f4acf13e48eb9ab5826f3e50992c320e80727`; the source branch was deleted
+  after the merge was verified. Epic checkpoints:
   - `17245356` — SSOT docs, schema, migrations, pure domain rules, task board.
   - `2ffd6b29` — student SSOT, semester configuration, enrollment engine,
-    admin UI, QR/ID, integration, import/export, version baseline.
+    admin UI, QR/ID, integration and export.
+  - `d1339c2c` — data import, live e2e suite, security fixes and release docs.
+  - `7f2dcfbd` — final accessibility fixes; merged by PR #119.
 - Local database: Docker Desktop's engine hung during a Postgres checkpoint, so
   the test loop uses a **native Postgres 17 cluster on `127.0.0.1:5434`**
   (trust auth, local only). The Docker volume is preserved; the fallback is in
@@ -203,15 +207,21 @@ surface; the task contracts are the agent-readable source.
     - a port-3000 collision with another local Next.js app;
     - Student 360 placement selects not initializing (watchEffect);
     - missing local `QR_SECRET` / `STUDENT_QR_SECRET`.
-- Task board: #98–#118. UI tasks #105–#108, the browser/a11y review #115 and
-  Kath's independent review #117 are assigned to Kath.
+- Task board: #98–#118. #100–#115 are closed. #116 (hardening, benchmark and
+  release docs) stays open because the benchmark is deferred; #117 (Kath's
+  independent review) stays open until she completes it.
 - Version baseline: `0.9.0-rc.1` in `VERSION` and `package.json`;
   `CHANGELOG.md` reconstructs 0.1.0–0.9.0-rc.1. **1.0.0 is blocked until the
   Campus Administrator's written approval is recorded in `VERSION.md`.**
-- Still running: live HTTP e2e suite (T-0029). Still to do: browser/a11y/security
-  review (T-0030), hardening/benchmark/release docs (T-0031), Kath review
-  (T-0032), final fresh build and migration replay, then SSOT → `develop` and
-  worktree cleanup under the verified-stale fast path.
+- **Final state:** merged into `develop`; the automatic development deployment
+  completed (Vercel success) and `ci`, `axe` and `offline-queue` passed on the
+  merge commit. Both verified-stale worktrees and the source branches were
+  removed under `AGENTS.md` §7.
+- **Remaining follow-ups:** the benchmark in T-0031 (#116) is deferred (the
+  dataset is demo-sized and the host is resource-constrained); Kath's
+  independent review in T-0032 (#117) is still open. Production and `1.0.0`
+  remain gated on the Campus Administrator's written approval and a separate
+  production database decision.
 
 ## 7. How an agent starts
 

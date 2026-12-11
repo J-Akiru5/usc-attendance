@@ -17,6 +17,11 @@ services:
       - "5433:5432"
     volumes:
       - usc-enrollment-pgdata:/var/lib/postgresql/data
-    # Local throwaway database only. The Docker Desktop virtual disk is slow at
-    # WAL fsync on this host; disabling durability here makes the test loop
-    # usable. Ne
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U usc -d usc_attendance"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  usc-enrollment-pgdata:

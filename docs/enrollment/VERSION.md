@@ -11,8 +11,8 @@ epic.
 | Version | **`0.9.0-rc.1`** |
 | Source of truth | [`VERSION`](../../VERSION) and `package.json` → `version` |
 | Changelog section | [`CHANGELOG.md`](../../CHANGELOG.md) → `[0.9.0-rc.1]` |
-| State | **Unreleased candidate.** No tag or GitHub Release exists for this version, and it is not deployed from `ssot/enrollment`. |
-| Branch | `ssot/enrollment` (the epic branch; only `main` and `develop` deploy) |
+| State | **Unreleased candidate.** No tag or GitHub Release exists for this version. It is merged into `develop`; it is not approved for production. |
+| Branch | `develop` (merged from `ssot/enrollment` by PR #119; only `main` and `develop` deploy) |
 
 The current candidate is the enrollment system, student SSOT and persistent
 student-ID QR work. It is not approved for production and it is not `1.0.0`.
