@@ -3,11 +3,12 @@ import { prisma } from '../../utils/prisma'
 import { authenticate, requireStaff } from '../../utils/auth'
 import { badRequest, defineApiHandler, respond } from '../../utils/http'
 import { rankStudents } from '../../utils/analytics'
-import { attendanceRows, eventsInWindow, resolveSemester } from '../../utils/analytics-data'
+import { activeAudience, attendanceRows, eventsInWindow, resolveSemester } from '../../utils/analytics-data'
 
 /**
  * GET /api/analytics/students?semesterId=&order=top|bottom&limit= — who turns up
- * and who never does (plan §8.3's "top/bottom attendance").
+ * and who never does (plan §8.3's "top/bottom attendance"). The population is
+ * the canonical placement: only active students, with the term's enrollment.
  */
 export default defineApiHandler(async (event) => {
   if (getMethod(event) !== 'GET') return respond(event, 405, { error: 'Method not allowed' })
@@ -28,12 +29,8 @@ export default defineApiHandler(async (event) => {
 
   // Every active student starts at zero, so `order=bottom` is the no-show list
   // rather than just the least frequent attenders (plan §8.3).
-  const audience = await prisma.user.findMany({
-    // Same rule as the audience resolver: the profile defines a student.
-    where: { active: true, studentProfile: { isNot: null } },
-    select: { id: true }
-  })
-  const counts = new Map<string, number>(audience.map(row => [row.id, 0]))
+  const audience = await activeAudience(prisma, window.id)
+  const counts = new Map<string, number>(audience.map(row => [row.userId, 0]))
   for (const row of rows) counts.set(row.userId, (counts.get(row.userId) ?? 0) + 1)
   const ranked = rankStudents(counts, order, limitRaw)
 
@@ -43,7 +40,16 @@ export default defineApiHandler(async (event) => {
         select: {
           id: true,
           name: true,
-          studentProfile: { select: { studentNo: true, yearLevel: true, section: { select: { name: true } } } }
+          studentProfile: {
+            select: {
+              studentNo: true,
+              status: true,
+              yearLevel: true,
+              college: { select: { id: true, code: true, name: true } },
+              programRef: { select: { id: true, code: true, name: true } },
+              section: { select: { id: true, name: true } }
+            }
+          }
         }
       })
     : []
@@ -58,7 +64,10 @@ export default defineApiHandler(async (event) => {
         id: row.userId,
         name: profile?.name ?? 'Unknown',
         studentNo: profile?.studentProfile?.studentNo ?? null,
+        status: profile?.studentProfile?.status ?? null,
         yearLevel: profile?.studentProfile?.yearLevel ?? null,
+        college: profile?.studentProfile?.college ?? null,
+        program: profile?.studentProfile?.programRef ?? null,
         section: profile?.studentProfile?.section?.name ?? null,
         attended: row.count
       }

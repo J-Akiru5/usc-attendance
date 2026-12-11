@@ -20,6 +20,11 @@ model User {
   name      String
   position  String
   role      String   // "super_admin" | "staff" | "client"
+  /// Supabase auth id (enrollment SSOT). Existing rows are backfilled with
+  /// authId = id; imported/provisioned students start null and claim later.
+  authId    String?  @unique
+  provisioned Boolean @default(false)
+  claimedAt   DateTime?
   canManageContent Boolean @default(false)
   canDelegate Boolean @default(false) // may grant temporary per-event access (President/Secretary)
   canConfigure Boolean @default(false) // may set retention + check-in windows (adviser, officer in charge, ...)
@@ -43,6 +48,10 @@ model User {
   grantedDelegations EventDelegate[] @relation("DelegateGranter")
   revokedDelegations EventDelegate[] @relation("DelegateRevoker")
   studentProfile     StudentProfile?
+  studentPhotos      StudentPhoto[]
+  qrCredential       StudentQrCredential?
+  enrollments        Enrollment[]
+  transfereeRecord   TransfereeRecord?
   roles              UserRole[]
   savedViews         SavedView[]
   registrations      EventRegistration[]
@@ -177,8 +186,16 @@ model Event {
   audienceCollegeId String?
   audienceYearLevel Int?
   audienceSectionId String?
+  /// Enrollment integration (D-ENR-10): course and offering audiences are
+  /// resolved from the selected semester's enrolled lines.
+  audienceSemesterId String?
+  audienceCourseId   String?
+  audienceOfferingId String?
   audienceCollege   College? @relation("EventAudienceCollege", fields: [audienceCollegeId], references: [id])
   audienceSection   Section? @relation("EventAudienceSection", fields: [audienceSectionId], references: [id])
+  audienceSemester  Semester? @relation("EventAudienceSemester", fields: [audienceSemesterId], references: [id])
+  audienceCourse    Course? @relation("EventAudienceCourse", fields: [audienceCourseId], references: [id])
+  audienceOffering  CourseOffering? @relation("EventAudienceOffering", fields: [audienceOfferingId], references: [id])
 
   /// Fines (plan §8.5): when the nightly generation ran for this event, which is
   /// what makes it idempotent, and its optional rule override.
@@ -218,6 +235,9 @@ model Event {
 
   @@index([categoryId])
   @@index([seriesId])
+  @@index([audienceSemesterId])
+  @@index([audienceCourseId])
+  @@index([audienceOfferingId])
   @@map("events")
 }
 
@@ -255,10 +275,14 @@ model EventExpected {
   id         String   @id @default(uuid())
   eventId    String
   userId     String
-  source     String   // all | college | yearLevel | section
+  source     String   // all | college | yearLevel | section | course | offering
   collegeId  String?
+  programId  String?
   yearLevel  Int?
   sectionId  String?
+  semesterId String?
+  courseId   String?
+  offeringId String?
   snapshotAt DateTime
   createdAt  DateTime @default(now())
 
@@ -268,6 +292,8 @@ model EventExpected {
   @@unique([eventId, userId])
   @@index([eventId])
   @@index([userId])
+  @@index([courseId])
+  @@index([offeringId])
   @@map("event_expected")
 }
 
@@ -715,6 +741,12 @@ model Attendance {
   photoCapturedAt DateTime?
   /// When the retention job deletes the photo. Null for rows without evidence.
   photoExpiresAt  DateTime?
+  /// Geofence tagging (D-ENR-23): distance from the event venue and the verdict.
+  distanceMeters  Float?
+  geofenceStatus  String?   // inside | outside | unknown
+  /// Which QR path produced the row (rotating session QR or persistent ID QR).
+  qrKind          String?   // rotating | id
+  idQrVersion     Int?
 
   event    Event?  @relation(fields: [eventId], references: [id])
   user     User    @relation(fields: [userId], references: [id])
@@ -730,6 +762,7 @@ model Attendance {
   // and is what makes the route's read-then-write check race-safe. Do not
   // "clean it up" as schema drift.
   @@index([photoExpiresAt])
+  @@index([geofenceStatus])
   @@map("attendance")
 }
 
@@ -759,12 +792,27 @@ model Semester {
   name      String
   startsOn  DateTime
   endsOn    DateTime // exclusive end
+  /// Enrollment configuration (D-ENR-08). Academic year is a display label
+  /// ("2026-2027"); term is first | second | summer. Only one isCurrent.
+  academicYear       String?
+  term               String?
+  enrollmentOpensAt  DateTime?
+  enrollmentClosesAt DateTime?
+  addDropDeadline    DateTime?
+  isCurrent          Boolean  @default(false)
+  maxUnits           Int      @default(24)
+  status             String   @default("planned") // planned | open | closed | archived
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   /// Finance (plan §8.7): at most one budget per semester.
   budgets   Budget[]
+  offerings CourseOffering[]
+  enrollments Enrollment[]
+  eventsAsAudience Event[] @relation("EventAudienceSemester")
 
   @@index([startsOn])
+  @@index([isCurrent])
   @@map("semesters")
 }
 
@@ -772,6 +820,8 @@ model Semester {
 model StudentProfile {
   userId    String   @id
   studentNo String   @unique
+  /// Legacy free-text program. Kept only for older screens; the canonical
+  /// placement is programId. New writes must not set it.
   program   String?
   /// Academic placement (P1: reference data below); nullable so accounts
   /// created before the reference tables stay valid.
@@ -780,16 +830,29 @@ model StudentProfile {
   yearLevel     Int?
   sectionId     String?
   contactNumber String?
+  /// Enrollment SSOT (D-ENR-20): active | inactive | graduated | transferred | dropped
+  status          String    @default("active")
+  statusChangedAt DateTime?
+  statusNote      String?
+  graduatedAt     DateTime?
+  graduationYear  String?
+  /// regular | irregular | transferee (D-ENR-21)
+  studentType     String    @default("regular")
+  /// Current approved photo. Pending/rejected photos live in student_photos.
+  photoId         String?   @unique
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   college College? @relation(fields: [collegeId], references: [id], onDelete: SetNull)
   programRef Program? @relation(fields: [programId], references: [id], onDelete: SetNull)
   section Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  photo StudentPhoto? @relation(fields: [photoId], references: [id], onDelete: SetNull)
 
   @@index([collegeId])
   @@index([programId])
   @@index([sectionId])
+  @@index([status])
+  @@index([studentType])
   @@map("student_profiles")
 }
 
@@ -805,6 +868,9 @@ model College {
 
   programs Program[]
   students StudentProfile[]
+  courses Course[]
+  courseOfferings CourseOffering[]
+  enrollments Enrollment[]
   eventsAsAudience Event[] @relation("EventAudienceCollege")
   announcementsAsAudience Announcement[] @relation("AnnouncementAudienceCollege")
 
@@ -825,6 +891,9 @@ model Program {
   college  College          @relation(fields: [collegeId], references: [id], onDelete: Restrict)
   sections Section[]
   students StudentProfile[]
+  curriculum ProgramCurriculum[]
+  courseOfferings CourseOffering[]
+  enrollments Enrollment[]
 
   @@unique([collegeId, code])
   @@map("programs")
@@ -842,11 +911,258 @@ model Section {
 
   program  Program          @relation(fields: [programId], references: [id], onDelete: Restrict)
   students StudentProfile[]
+  courseOfferings CourseOffering[]
+  enrollments Enrollment[]
   eventsAsAudience Event[] @relation("EventAudienceSection")
   announcementsAsAudience Announcement[] @relation("AnnouncementAudienceSection")
 
   @@unique([programId, yearLevel, name])
   @@map("sections")
+}
+
+/// A private profile photo (D-ENR-22). Bytes live in private object storage, never
+/// in the database and never behind a public URL. `StudentProfile.photoId` points
+/// at the current approved photo; pending/rejected rows stay for review history.
+model StudentPhoto {
+  id         String    @id @default(uuid())
+  userId     String
+  storageKey String
+  mime       String
+  size       Int
+  status     String    @default("pending") // pending | approved | rejected
+  uploadedBy String?
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profile StudentProfile?
+
+  @@index([userId, status])
+  @@index([status])
+  @@map("student_photos")
+}
+
+/// The persistent, printed ID QR credential (D-ENR-05). The token is signed and
+/// opaque; `version` makes regeneration invalidate every printed copy.
+model StudentQrCredential {
+  id        String    @id @default(uuid())
+  userId    String    @unique
+  version   Int       @default(1)
+  issuedAt  DateTime  @default(now())
+  issuedBy  String?
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_qr_credentials")
+}
+
+/// Course catalog (D-ENR-02): a subject, not a degree program. Codes are unique
+/// across the campus; a course may be general education (collegeId = null).
+model Course {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  title       String
+  description String?
+  units       Int      @default(3)
+  collegeId   String?
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  college       College?            @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+  curriculum    ProgramCurriculum[]
+  offerings     CourseOffering[]
+  prerequisites CoursePrerequisite[] @relation("CoursePrerequisites")
+  requiredBy    CoursePrerequisite[] @relation("CourseRequiredBy")
+  transferred   TransferredCourse[]
+  eventsAsAudience Event[]           @relation("EventAudienceCourse")
+
+  @@index([collegeId])
+  @@index([archived])
+  @@map("courses")
+}
+
+/// Which course belongs to which program/year/term (D-ENR-02). The block-section
+/// enrollment can auto-load this list.
+model ProgramCurriculum {
+  id        String   @id @default(uuid())
+  programId String
+  courseId  String
+  yearLevel Int
+  term      String   // first | second | summer
+  required  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  program Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+  course  Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([programId, courseId, yearLevel, term])
+  @@index([programId, yearLevel, term])
+  @@map("program_curriculum")
+}
+
+/// A prerequisite edge in the catalog. A completed enrollment line or a credited
+/// transferee course satisfies it.
+model CoursePrerequisite {
+  id                   String   @id @default(uuid())
+  courseId             String
+  prerequisiteCourseId String
+  createdAt            DateTime @default(now())
+
+  course       Course @relation("CoursePrerequisites", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisite Course @relation("CourseRequiredBy", fields: [prerequisiteCourseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, prerequisiteCourseId])
+  @@map("course_prerequisites")
+}
+
+/// A class actually offered in a semester (D-ENR-02). `sectionId` is the existing
+/// block cohort; an irregular/transferee offering may have none.
+model CourseOffering {
+  id             String   @id @default(uuid())
+  semesterId     String
+  courseId       String
+  sectionId      String?
+  programId      String?
+  collegeId      String?
+  yearLevel      Int?
+  instructorName String?
+  capacity       Int?
+  status         String   @default("open") // open | closed | cancelled
+  notes          String?
+  archived       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  semester Semester     @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  course   Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  section  Section?     @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  program  Program?     @relation(fields: [programId], references: [id], onDelete: SetNull)
+  college  College?     @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+  meetings CourseMeeting[]
+  lines    EnrollmentCourse[]
+  eventsAsAudience Event[] @relation("EventAudienceOffering")
+
+  @@index([semesterId, courseId])
+  @@index([sectionId])
+  @@index([programId, yearLevel])
+  @@map("course_offerings")
+}
+
+/// A weekly meeting of an offering. Minutes after midnight avoid timezone drift
+/// in comparisons; the UI formats them.
+model CourseMeeting {
+  id          String @id @default(uuid())
+  offeringId  String
+  dayOfWeek   Int    // 1 = Monday ... 7 = Sunday
+  startMinute Int
+  endMinute   Int
+  room        String?
+
+  offering CourseOffering @relation(fields: [offeringId], references: [id], onDelete: Cascade)
+
+  @@unique([offeringId, dayOfWeek, startMinute])
+  @@index([offeringId])
+  @@map("course_meetings")
+}
+
+/// One term enrollment per student per semester (D-ENR-03).
+model Enrollment {
+  id             String    @id @default(uuid())
+  userId         String
+  semesterId     String
+  collegeId      String?
+  programId      String?
+  yearLevel      Int?
+  sectionId      String?
+  status         String    @default("draft") // draft | enrolled | dropped | completed | cancelled
+  totalUnits     Int       @default(0)
+  isIrregular    Boolean   @default(false)
+  source         String    @default("manual") // manual | import | backfill
+  overrideReason String?
+  enrolledAt     DateTime?
+  droppedAt      DateTime?
+  dropReason     String?
+  createdBy      String?
+  updatedBy      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  college  College? @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+  program  Program? @relation(fields: [programId], references: [id], onDelete: SetNull)
+  section  Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  lines    EnrollmentCourse[]
+
+  @@unique([userId, semesterId])
+  @@index([semesterId, status])
+  @@index([programId, yearLevel])
+  @@index([sectionId])
+  @@map("enrollments")
+}
+
+/// One course line inside a term enrollment (D-ENR-03). Dropped lines remain for
+/// history; capacity counts only `enrolled`.
+model EnrollmentCourse {
+  id             String    @id @default(uuid())
+  enrollmentId   String
+  offeringId     String
+  status         String    @default("enrolled") // enrolled | waitlisted | dropped | completed
+  units          Int
+  overrideReason String?
+  droppedAt      DateTime?
+  dropReason     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  enrollment Enrollment     @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  offering   CourseOffering @relation(fields: [offeringId], references: [id], onDelete: Restrict)
+
+  @@unique([enrollmentId, offeringId])
+  @@index([offeringId, status])
+  @@map("enrollment_courses")
+}
+
+/// A transferee's previous-school record (D-ENR-21). One current record per
+/// student; the credited courses are lines underneath it.
+model TransfereeRecord {
+  id              String    @id @default(uuid())
+  userId          String    @unique
+  previousSchool  String
+  previousProgram String?
+  transferDate    DateTime?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user    User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credits TransferredCourse[]
+
+  @@map("transferee_records")
+}
+
+/// A course credited from another school. A `credited` row whose courseId matches
+/// a prerequisite satisfies it.
+model TransferredCourse {
+  id                 String   @id @default(uuid())
+  transfereeRecordId String
+  courseId           String?
+  courseCode         String
+  courseTitle        String
+  units              Int
+  grade              String?
+  creditedTerm       String?
+  status             String   @default("credited") // credited | pending | rejected
+  createdAt          DateTime @default(now())
+
+  record TransfereeRecord @relation(fields: [transfereeRecordId], references: [id], onDelete: Cascade)
+  course Course?          @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([transfereeRecordId])
+  @@map("transferred_courses")
 }
 
 /// The attendee's own drawn signature for one attendance record (PNG), kept

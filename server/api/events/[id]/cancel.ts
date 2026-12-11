@@ -32,7 +32,10 @@ export default defineApiHandler(async (event) => {
       audienceType: true,
       audienceCollegeId: true,
       audienceYearLevel: true,
-      audienceSectionId: true
+      audienceSectionId: true,
+      audienceSemesterId: true,
+      audienceCourseId: true,
+      audienceOfferingId: true
     }
   })
   if (!row) throw new HttpError(404, 'Event not found')

@@ -29,6 +29,8 @@ Thumbs.db
 # Logs
 logs/
 *.log
+# Keep the enrollment verification transcript with its report.
+!docs/enrollment/evidence/*.log
 
 # Local signature store (SIGNATURE_STORAGE=filesystem)
 .signature-store/

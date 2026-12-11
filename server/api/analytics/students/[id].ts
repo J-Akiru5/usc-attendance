@@ -6,11 +6,16 @@ import { attendedIds, methodMix, rate, signatureRate } from '../../../utils/anal
 import { attendanceRows, eventsInWindow, resolveSemester } from '../../../utils/analytics-data'
 import { auditContext, auditRead } from '../../../utils/audit'
 import { clearanceState, formatPeso, totalCentavos } from '../../../utils/fines'
+import { currentSemesterId, mergeStudentPlacement } from '../../../utils/audience'
 
 /**
  * GET /api/analytics/students/:id?semesterId= — **Student 360** (plan §8.3):
- * one student's attendance history and standing. Staff may look anyone up; a
- * student may look at themselves (their own dashboard shows the same summary).
+ * one student's attendance history, canonical placement, current enrollment and
+ * standing. Staff may look anyone up; a student may look at themselves.
+ *
+ * The placement and enrollment context come from the same resolver the event
+ * audiences use, so a graduate's historical record stays readable while their
+ * live membership is still excluded from new audiences.
  */
 export default defineApiHandler(async (event) => {
   if (getMethod(event) !== 'GET') return respond(event, 405, { error: 'Method not allowed' })
@@ -20,26 +25,64 @@ export default defineApiHandler(async (event) => {
 
   if (user.id !== studentId) requireStaff(user)
 
-  const student = await prisma.user.findUnique({
-    where: { id: studentId },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      active: true,
-      role: true,
-      studentProfile: {
-        select: {
-          studentNo: true,
-          yearLevel: true,
-          contactNumber: true,
-          college: { select: { code: true, name: true } },
-          programRef: { select: { code: true, name: true } },
-          section: { select: { name: true } }
+  const currentSemester = await currentSemesterId(prisma)
+  const [student, enrollment] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: studentId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        active: true,
+        role: true,
+        studentProfile: {
+          select: {
+            studentNo: true,
+            status: true,
+            statusChangedAt: true,
+            statusNote: true,
+            graduatedAt: true,
+            graduationYear: true,
+            studentType: true,
+            yearLevel: true,
+            contactNumber: true,
+            college: { select: { id: true, code: true, name: true } },
+            programRef: { select: { id: true, code: true, name: true } },
+            section: { select: { id: true, name: true } }
+          }
         }
       }
-    }
-  })
+    }),
+    currentSemester
+      ? prisma.enrollment.findFirst({
+          where: { userId: studentId, semesterId: currentSemester },
+          select: {
+            id: true,
+            semesterId: true,
+            status: true,
+            totalUnits: true,
+            isIrregular: true,
+            collegeId: true,
+            programId: true,
+            yearLevel: true,
+            sectionId: true,
+            lines: {
+              select: {
+                id: true,
+                status: true,
+                units: true,
+                offering: {
+                  select: {
+                    id: true,
+                    course: { select: { id: true, code: true, title: true } }
+                  }
+                }
+              }
+            }
+          }
+        })
+      : null
+  ])
   if (!student) throw notFound('Student not found')
 
   const query = getQuery(event)
@@ -85,6 +128,36 @@ export default defineApiHandler(async (event) => {
     })
   ])
 
+  const profile = student.studentProfile
+  const profilePlacement = profile
+    ? {
+        collegeId: profile.college?.id ?? null,
+        programId: profile.programRef?.id ?? null,
+        yearLevel: profile.yearLevel,
+        sectionId: profile.section?.id ?? null
+      }
+    : { collegeId: null, programId: null, yearLevel: null, sectionId: null }
+  const placement = mergeStudentPlacement(
+    student.id,
+    profilePlacement,
+    enrollment
+      ? {
+          collegeId: enrollment.collegeId,
+          programId: enrollment.programId,
+          yearLevel: enrollment.yearLevel,
+          sectionId: enrollment.sectionId,
+          isIrregular: enrollment.isIrregular,
+          lines: enrollment.lines
+            .filter(line => line.status === 'enrolled')
+            .map(line => ({
+              offeringId: line.offering.id,
+              offering: { courseId: line.offering.course.id }
+            }))
+        }
+      : null,
+    currentSemester
+  )
+
   // BC-10: who read this student's full record, and when. Metadata only — the
   // row names the surface and the semester, never the profile it returned.
   await auditRead(prisma, {
@@ -103,13 +176,44 @@ export default defineApiHandler(async (event) => {
       email: student.email,
       active: student.active,
       role: student.role,
-      studentNo: student.studentProfile?.studentNo ?? null,
-      yearLevel: student.studentProfile?.yearLevel ?? null,
-      contactNumber: student.studentProfile?.contactNumber ?? null,
-      college: student.studentProfile?.college ?? null,
-      program: student.studentProfile?.programRef ?? null,
-      section: student.studentProfile?.section?.name ?? null
+      studentNo: profile?.studentNo ?? null,
+      status: profile?.status ?? null,
+      statusChangedAt: profile?.statusChangedAt ?? null,
+      statusNote: profile?.statusNote ?? null,
+      graduatedAt: profile?.graduatedAt ?? null,
+      graduationYear: profile?.graduationYear ?? null,
+      studentType: profile?.studentType ?? null,
+      yearLevel: profile?.yearLevel ?? null,
+      contactNumber: profile?.contactNumber ?? null,
+      college: profile?.college ?? null,
+      program: profile?.programRef ?? null,
+      section: profile?.section?.name ?? null
     },
+    placement: {
+      semesterId: placement.semesterId,
+      collegeId: placement.collegeId,
+      programId: placement.programId,
+      yearLevel: placement.yearLevel,
+      sectionId: placement.sectionId,
+      courseIds: placement.courseIds,
+      offeringIds: placement.offeringIds
+    },
+    enrollment: enrollment
+      ? {
+          id: enrollment.id,
+          semesterId: enrollment.semesterId,
+          status: enrollment.status,
+          totalUnits: enrollment.totalUnits,
+          isIrregular: enrollment.isIrregular,
+          lines: enrollment.lines.map(line => ({
+            id: line.id,
+            status: line.status,
+            units: line.units,
+            offeringId: line.offering.id,
+            course: line.offering.course
+          }))
+        }
+      : null,
     semester: window.id ? { id: window.id, name: window.name } : null,
     summary: {
       events: events.length,

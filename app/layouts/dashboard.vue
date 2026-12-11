@@ -19,26 +19,40 @@ const auth = useAuthStore()
 </script>
 
 <template>
-  <div id="portal-shell" class="min-h-screen bg-paper flex">
-    <a id="portal-skip-link" href="#main-content">
-      Skip to content
-    </a>
+  <!--
+    The authenticated shell depends on the client-side Supabase session, so it
+    is intentionally client-rendered. Server-rendering it produced a different
+    tree (no user/role) and hydration mismatches that left pages stuck in their
+    loading state. Public pages use the separate `public` layout and keep SSR.
+  -->
+  <ClientOnly>
+    <div id="portal-shell" class="min-h-screen bg-paper flex">
+      <a id="portal-skip-link" href="#main-content">
+        Skip to content
+      </a>
 
-    <AppSidebar v-if="auth.isAuthenticated" />
+      <AppSidebar v-if="auth.isAuthenticated" />
 
-    <div class="flex-1 flex flex-col min-h-screen">
-      <AppHeader v-if="auth.isAuthenticated" />
+      <div class="flex-1 flex flex-col min-h-screen">
+        <AppHeader v-if="auth.isAuthenticated" />
 
-      <main id="main-content" tabindex="-1" class="flex-1 p-4 md:p-6 lg:p-8 pb-24 md:pb-8">
-        <!-- BC-6: the scanner queue is the durable one; its banner is on every officer page. -->
-        <ScanUnsyncedBanner v-if="auth.isAuthenticated" class="mb-4" />
-        <slot />
-      </main>
+        <main id="main-content" tabindex="-1" class="flex-1 p-4 md:p-6 lg:p-8 pb-24 md:pb-8">
+          <!-- BC-6: the scanner queue is the durable one; its banner is on every officer page. -->
+          <ScanUnsyncedBanner v-if="auth.isAuthenticated" class="mb-4" />
+          <slot />
+        </main>
+      </div>
+
+      <BottomNav v-if="auth.isAuthenticated" />
+      <PendingSignature v-if="auth.isAuthenticated && !auth.user?.mustChangePassword" />
     </div>
 
-    <BottomNav v-if="auth.isAuthenticated" />
-    <PendingSignature v-if="auth.isAuthenticated && !auth.user?.mustChangePassword" />
-  </div>
+    <template #fallback>
+      <div class="min-h-screen bg-paper flex items-center justify-center text-sm text-slate">
+        Loading the officer portal…
+      </div>
+    </template>
+  </ClientOnly>
 </template>
 
 <style>

@@ -73,8 +73,10 @@ export async function authenticate(
   const { data: { user }, error } = await supabaseAdmin.auth.getUser(token)
 
   if (user) {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: user.id },
+    // SSOT: the internal row id is stable; authId is the Supabase id. Fall back
+    // to id for rows created before the authId backfill.
+    const dbUser = await prisma.user.findFirst({
+      where: { OR: [{ authId: user.id }, { id: user.id }] },
       include: { roles: { include: { role: { include: { capabilities: true } } } } }
     })
     if (!dbUser) {
@@ -98,8 +100,8 @@ export async function authenticate(
     const userId = payload.sub
     if (!userId) throw new HttpError(401, 'Token has no sub claim')
 
-    const dbUser = await prisma.user.findUnique({
-      where: { id: userId },
+    const dbUser = await prisma.user.findFirst({
+      where: { OR: [{ authId: userId }, { id: userId }] },
       include: { roles: { include: { role: { include: { capabilities: true } } } } }
     })
     if (!dbUser) {

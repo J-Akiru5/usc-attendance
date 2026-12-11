@@ -38,6 +38,8 @@ export function parseRetention(body: unknown): { signatureRetentionSemesters: nu
 
 /** A plain YYYY-MM-DD is a Philippine calendar day (midnight +08:00); anything else is parsed as a full timestamp. */
 function parseDay(v: unknown): Date {
+  // A partial PATCH merges the stored row, whose dates are already Date objects.
+  if (v instanceof Date) return v
   const str = typeof v === 'string' ? v.trim() : ''
   return /^\d{4}-\d{2}-\d{2}$/.test(str) ? new Date(`${str}T00:00:00+08:00`) : new Date(str)
 }

@@ -1,0 +1,22 @@
+# Local development database for the enrollment epic.
+# This file is not a deployment configuration and must not be used in CI or
+# production. Start it with:
+#   docker compose -f compose.enrollment.yml up -d
+#
+# The host port is 5433 so it cannot collide with an existing local PostgreSQL
+# on 5432. The credentials are local-only and intentionally not secret.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: usc-enrollment-pg
+    environment:
+      POSTGRES_USER: usc
+      POSTGRES_PASSWORD: usc_dev_local
+      POSTGRES_DB: usc_attendance
+    ports:
+      - "5433:5432"
+    volumes:
+      - usc-enrollment-pgdata:/var/lib/postgresql/data
+    # Local throwaway database only. The Docker Desktop virtual disk is slow at
+    # WAL fsync on this host; disabling durability here makes the test loop
+    # usable. Ne

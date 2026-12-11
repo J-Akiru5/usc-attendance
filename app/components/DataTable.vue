@@ -74,7 +74,7 @@ function saveCurrentView() {
         :value="q"
         type="search"
         placeholder="Search…"
-        class="w-full sm:w-64 rounded-lg border border-line px-3 py-2 text-sm"
+        class="w-full sm:w-64 rounded-lg border border-line px-3 py-2 text-sm text-ink"
         @input="emit('update:q', ($event.target as HTMLInputElement).value)"
       >
 

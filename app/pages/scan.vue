@@ -5,7 +5,7 @@ import { api, ApiError, getSupabaseClient, isOfflineError } from '@/lib/api'
 import { useGeolocation } from '@/composables/useGeolocation'
 import { useScanQueue } from '@/composables/useScanQueue'
 import { useAuthStore } from '@/stores/auth'
-import { classifyScan, findExactStudent } from '@/utils/scan'
+import { classifyScan, findExactStudent, ID_QR_PREFIX } from '@/utils/scan'
 import {
   feedbackFor,
   scanFailureState,
@@ -20,11 +20,50 @@ import type { QueuedScan } from '@/utils/scan-queue'
 import Card from '@/components/ui/Card.vue'
 import CardContent from '@/components/ui/CardContent.vue'
 import Badge from '@/components/ui/Badge.vue'
+import StudentPhoto from '@/components/enrollment/qr/StudentPhoto.vue'
 
 definePageMeta({ layout: 'dashboard', requiresAuth: true, roles: ['super_admin', 'staff'], allowDelegates: true })
 
 interface EventOption { id: string, title: string, date: string }
 interface LookupStudent { id: string, name: string, studentNo: string | null, yearLevel: number | null, section: string | null }
+
+/**
+ * Step one of the persistent-ID QR flow (T-0025): the profile the officer sees
+ * before confirming. It is deliberately the door view, not Student 360 — no
+ * contact details and no grades.
+ */
+interface IdQrProfile {
+  student: {
+    id: string
+    name: string
+    studentNo: string
+    status: string
+    studentType: string
+    yearLevel: number | null
+    college: { code: string, name: string } | null
+    program: { code: string, name: string } | null
+    section: string | null
+    photoUrl: string | null
+    hasPhoto: boolean
+  }
+  qr: { version: number, issuedAt: string, status: 'active' }
+  enrollment: {
+    semesterName: string | null
+    status: string
+    totalUnits: number
+    isIrregular: boolean
+    lines: Array<{ status: string, units: number, course: { code: string, title: string }, section: string | null }>
+  } | null
+  fines: {
+    outstandingCentavos: number
+    outstandingPesos: string
+    count: number
+    cleared: boolean
+    clearance: { code: string, issuedAt: string } | null
+  }
+  eligible: boolean
+  warnings: string[]
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -95,6 +134,21 @@ const resultTone = computed(() => {
   }
 })
 const candidates = ref<LookupStudent[]>([])
+/**
+ * T-0025: the persistent student-ID QR is a two-step flow. These refs hold the
+ * profile the officer must compare against the person at the door; the check-in
+ * key is created with the profile so a retry after a lost response replays the
+ * same row instead of writing a second one.
+ */
+const idProfile = ref<IdQrProfile | null>(null)
+const idToken = ref('')
+const idKey = ref('')
+const idConfirmed = ref(false)
+const idBusy = ref(false)
+const idError = ref('')
+const idNotice = ref('')
+const idVisibleLines = computed(() => idProfile.value?.enrollment?.lines.slice(0, 4) ?? [])
+const idMoreLines = computed(() => Math.max(0, (idProfile.value?.enrollment?.lines.length ?? 0) - 4))
 /** Why an officer is recording by hand; required for `method: 'manual'`. */
 const manualReason = ref('')
 /**
@@ -367,6 +421,23 @@ async function sendQueued(scan: QueuedScan) {
   const idempotencyKey = scanIdempotencyKey(scan)
 
   if (scan.kind === 'qr' && scan.token) {
+    // A queued persistent-ID scan was confirmed on screen before it was queued;
+    // `scannedAt` is that confirmation moment. The server re-verifies the token,
+    // the credential version and the geofence on sync.
+    if (scan.token.trim().startsWith(ID_QR_PREFIX)) {
+      await api.post('/attendance/id-qr', {
+        token: scan.token,
+        eventId: scan.eventId,
+        photoConfirmed: true,
+        lat: scan.lat,
+        lng: scan.lng,
+        accuracy: scan.accuracy,
+        scannedAt: scan.scannedAt,
+        idempotencyKey
+      })
+      return
+    }
+
     await api.post('/attendance/qr', {
       token: scan.token,
       lat: scan.lat,
@@ -463,6 +534,9 @@ async function queueOffline(scan: Omit<QueuedScan, 'id'>): Promise<boolean> {
 async function record(userId: string, method: 'manual' | 'barcode', name: string) {
   if (locked.value) throw new Error(lockMessage.value)
   if (!officerId.value) throw new Error('Your session is not ready — reload the page and sign in again.')
+  // A manual/barcode entry is a different scan; never leave an ID-QR profile
+  // open to be confirmed against the wrong student.
+  clearIdProfile()
 
   const reason = method === 'manual' ? manualReason.value.trim() : ''
   if (method === 'manual' && !reason) {
@@ -574,6 +648,7 @@ async function lookup(q: string) {
 async function scanQr(token: string) {
   if (locked.value) throw new Error(lockMessage.value)
   if (!officerId.value) throw new Error('Your session is not ready — reload the page and sign in again.')
+  clearIdProfile()
   const pos = await position()
   const idempotencyKey = crypto.randomUUID()
   // Only a queued scan carries the device moment; a live one is stamped by the
@@ -602,6 +677,107 @@ async function scanQr(token: string) {
   }
 }
 
+/** Clears the two-step profile; the officer explicitly abandoned this scan. */
+function clearIdProfile() {
+  idProfile.value = null
+  idToken.value = ''
+  idKey.value = ''
+  idConfirmed.value = false
+  idError.value = ''
+  idNotice.value = ''
+}
+
+function cancelIdProfile() {
+  clearIdProfile()
+  result.value = null
+}
+
+/**
+ * Step one: resolve a `USCSTU1:` token to a door profile. A refusal (bad
+ * signature, wrong version, revoked credential, inactive student) ends here —
+ * nothing is queued and the check-in endpoint is never called.
+ */
+async function lookupIdQr(token: string) {
+  if (locked.value) throw new Error(lockMessage.value)
+  if (!officerId.value) throw new Error('Your session is not ready — reload the page and sign in again.')
+
+  clearIdProfile()
+  idBusy.value = true
+  try {
+    const params = new URLSearchParams({ token: token.trim() })
+    if (eventId.value) params.set('eventId', eventId.value)
+    const profile = await api.get<IdQrProfile>(`/enrollment/students/by-qr?${params.toString()}`)
+    idProfile.value = profile
+    idToken.value = token.trim()
+    idKey.value = crypto.randomUUID()
+    idNotice.value = profile.eligible
+      ? 'Compare the photo with the student in front of you, then confirm.'
+      : 'This student cannot be checked in. Read the warnings below.'
+    if (!profile.eligible) say('refused', `${profile.student.name} is not eligible to check in.`)
+  } finally {
+    idBusy.value = false
+  }
+}
+
+/**
+ * Step two: the officer has compared the photo and pressed confirm. A live
+ * check-in is stamped by the server; only an offline confirmation carries the
+ * moment it happened, and only after the profile was shown.
+ */
+async function confirmIdProfile() {
+  const profile = idProfile.value
+  if (!profile || idBusy.value) return
+  if (!idConfirmed.value) {
+    idError.value = 'Tick the photo comparison before confirming.'
+    return
+  }
+  if (!eventId.value) {
+    idError.value = 'Pick the event above first — the check-in is recorded against it.'
+    return
+  }
+  if (!idKey.value) idKey.value = crypto.randomUUID()
+  // The moment the officer confirmed the photo match. Only an offline scan
+  // carries it; a live check-in is stamped by the server.
+  const confirmedAt = new Date().toISOString()
+
+  idBusy.value = true
+  idError.value = ''
+  try {
+    const pos = await position()
+    try {
+      await api.post('/attendance/id-qr', {
+        token: idToken.value,
+        eventId: eventId.value,
+        photoConfirmed: true,
+        lat: pos.lat,
+        lng: pos.lng,
+        accuracy: pos.accuracy,
+        idempotencyKey: idKey.value
+      })
+      say('recorded', `Check-in recorded for ${profile.student.name}`)
+      clearIdProfile()
+    } catch (error) {
+      if (!isOfflineError(error)) throw error
+      const queued = await queueOffline({
+        kind: 'qr',
+        eventId: eventId.value,
+        label: profile.student.name,
+        token: idToken.value,
+        idempotencyKey: idKey.value,
+        scannedAt: confirmedAt,
+        ...pos
+      })
+      if (queued) clearIdProfile()
+    }
+  } catch (error) {
+    const failed = failureFeedback(error)
+    idError.value = failed.message
+    say(failed.state, failed.message)
+  } finally {
+    idBusy.value = false
+  }
+}
+
 /** A chosen candidate is still a real check-in attempt; report it the same way. */
 async function recordCandidate(student: LookupStudent) {
   try {
@@ -624,12 +800,19 @@ async function handleScan(decodedText: string) {
   result.value = null
 
   try {
-    // A signed token is handled outright; a student number needs the event
-    // context, so the officer picks one first (plan §8.2).
-    if (classifyScan(decodedText) === 'qr') {
+    const kind = classifyScan(decodedText)
+
+    // A persistent student-ID QR opens the profile and waits for the officer's
+    // photo confirmation; the rotating token stays a one-step check-in.
+    if (kind === 'id-qr') {
+      await lookupIdQr(decodedText)
+      return
+    }
+    if (kind === 'qr') {
       await scanQr(decodedText)
       return
     }
+    clearIdProfile()
 
     if (!eventId.value) {
       say('refused', 'Pick the event above first — then the ID can be scanned.')
@@ -908,6 +1091,168 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- T-0025: persistent student-ID QR, step two -->
+    <Card v-if="idProfile" data-testid="id-qr-profile">
+      <CardContent class="p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-bold uppercase tracking-wide text-gold-dark">
+              Student ID QR
+            </div>
+            <h2 class="truncate text-lg font-bold text-navy">
+              {{ idProfile.student.name }}
+            </h2>
+            <p class="font-mono text-xs text-slate">
+              {{ idProfile.student.studentNo }}
+            </p>
+          </div>
+          <Badge :variant="idProfile.eligible ? 'success' : 'danger'">
+            {{ idProfile.student.status }}
+          </Badge>
+        </div>
+
+        <div class="flex gap-3">
+          <div class="h-28 w-24 shrink-0 overflow-hidden rounded-lg border border-line bg-paper">
+            <StudentPhoto
+              :student-id="idProfile.student.id"
+              :alt="`Profile photo of ${idProfile.student.name}`"
+            />
+          </div>
+          <dl class="min-w-0 flex-1 space-y-1 text-xs">
+            <div>
+              <dt class="font-semibold text-slate">
+                College / program
+              </dt>
+              <dd class="text-navy">
+                {{ idProfile.student.college?.name || 'No college' }}
+                <span v-if="idProfile.student.program">· {{ idProfile.student.program.code }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt class="font-semibold text-slate">
+                Year / section
+              </dt>
+              <dd class="text-navy">
+                <span v-if="idProfile.student.yearLevel">Year {{ idProfile.student.yearLevel }}</span>
+                <span v-else>Year not set</span>
+                <span v-if="idProfile.student.section"> · {{ idProfile.student.section }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt class="font-semibold text-slate">
+                Student type
+              </dt>
+              <dd class="text-navy">
+                {{ idProfile.student.studentType }}
+              </dd>
+            </div>
+            <div>
+              <dt class="font-semibold text-slate">
+                QR version
+              </dt>
+              <dd class="text-navy">
+                v{{ idProfile.qr.version }}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="rounded-lg border border-line bg-paper px-3 py-2 text-xs">
+          <p class="font-semibold text-navy">
+            Current enrollment
+          </p>
+          <template v-if="idProfile.enrollment">
+            <p class="text-slate">
+              {{ idProfile.enrollment.semesterName || 'Current semester' }} ·
+              {{ idProfile.enrollment.status }} · {{ idProfile.enrollment.totalUnits }} units
+              <span v-if="idProfile.enrollment.isIrregular"> · irregular</span>
+            </p>
+            <ul class="mt-1 space-y-0.5 text-navy">
+              <li v-for="line in idVisibleLines" :key="`${line.course.code}-${line.section || ''}`">
+                {{ line.course.code }} — {{ line.course.title }}
+                <span v-if="line.section" class="text-slate">({{ line.section }})</span>
+              </li>
+            </ul>
+            <p v-if="idMoreLines > 0" class="text-slate">
+              +{{ idMoreLines }} more course{{ idMoreLines === 1 ? '' : 's' }}
+            </p>
+          </template>
+          <p v-else class="text-slate">
+            No enrollment record for the current semester.
+          </p>
+        </div>
+
+        <div class="rounded-lg border border-line bg-paper px-3 py-2 text-xs">
+          <p class="font-semibold text-navy">
+            Fines &amp; clearance
+          </p>
+          <p :class="idProfile.fines.cleared ? 'text-success' : 'text-danger'">
+            <template v-if="idProfile.fines.cleared">
+              No unpaid fines.
+            </template>
+            <template v-else>
+              ₱{{ idProfile.fines.outstandingPesos }} unpaid across {{ idProfile.fines.count }}
+              fine{{ idProfile.fines.count === 1 ? '' : 's' }}.
+            </template>
+          </p>
+          <p v-if="idProfile.fines.clearance" class="text-slate">
+            Clearance on file (issued {{ new Date(idProfile.fines.clearance.issuedAt).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }) }}).
+          </p>
+        </div>
+
+        <ul v-if="idProfile.warnings.length > 0" class="space-y-1" aria-label="Warnings">
+          <li
+            v-for="warning in idProfile.warnings"
+            :key="warning"
+            class="rounded-lg border-l-4 border-gold bg-gold/10 px-3 py-1.5 text-xs font-medium text-navy"
+          >
+            {{ warning }}
+          </li>
+        </ul>
+
+        <p v-if="idNotice" role="status" class="text-xs text-slate">
+          {{ idNotice }}
+        </p>
+        <p v-if="!eventId" role="alert" class="text-xs font-semibold text-danger">
+          Pick the event above — a student-ID check-in is recorded against it.
+        </p>
+
+        <label for="id-photo-confirm" class="flex cursor-pointer items-start gap-2 rounded-lg border border-line px-3 py-2 text-sm text-navy">
+          <input
+            id="id-photo-confirm"
+            v-model="idConfirmed"
+            type="checkbox"
+            class="mt-0.5 h-4 w-4 shrink-0"
+            :disabled="idBusy || !idProfile.eligible"
+          >
+          <span>I compared the photo with the student in front of me.</span>
+        </label>
+
+        <p v-if="idError" role="alert" class="text-xs font-semibold text-danger">
+          {{ idError }}
+        </p>
+
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="min-h-11 rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            :disabled="idBusy || !idConfirmed || !eventId || !idProfile.eligible"
+            @click="confirmIdProfile"
+          >
+            {{ idBusy ? 'Checking in…' : 'Confirm identity & check in' }}
+          </button>
+          <button
+            type="button"
+            class="min-h-11 rounded-lg border border-line px-4 py-2 text-sm font-semibold text-navy hover:bg-paper disabled:opacity-50"
+            :disabled="idBusy"
+            @click="cancelIdProfile"
+          >
+            Cancel
+          </button>
+        </div>
+      </CardContent>
+    </Card>
 
     <!-- Ambiguous scan: let the officer choose -->
     <Card v-if="candidates.length > 0">

@@ -40,7 +40,7 @@ async function onSubmit(_event: FormSubmitEvent<Schema>) {
   }
 
   const redirect = useSupabaseCookieRedirect()
-  await navigateTo(redirect.pluck() || '/')
+  await navigateTo(redirect.pluck() || '/dashboard')
 }
 </script>
 

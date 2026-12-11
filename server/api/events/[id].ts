@@ -3,8 +3,9 @@ import { prisma } from '../../utils/prisma'
 import { authenticate, requireStaff } from '../../utils/auth'
 import { badRequest, defineApiHandler, HttpError, noContent, notFound, readJsonBody, respond } from '../../utils/http'
 import { hasEventScope } from '../../utils/delegation'
-import { planOccurrences, syncOccurrences, type SeriesTemplate } from '../../utils/event-series'
+import { planOccurrences, syncOccurrences } from '../../utils/event-series'
 import { audienceColumns, parseAudience, specFromEvent } from '../../utils/audience'
+import { requireSettingsManager } from '../../utils/retention'
 import { auditContext, auditWrite } from '../../utils/audit'
 
 /** The calendar/registration fields (plan §8.2) an update may carry. */
@@ -62,6 +63,17 @@ export default defineApiHandler(async (event) => {
         // Required audience (plan §8.2) with the labels the page shows.
         audienceCollege: { select: { id: true, code: true, name: true } },
         audienceSection: { select: { id: true, name: true } },
+        audienceSemester: { select: { id: true, name: true } },
+        audienceCourse: { select: { id: true, code: true, title: true } },
+        audienceOffering: {
+          select: {
+            id: true,
+            semesterId: true,
+            courseId: true,
+            section: { select: { id: true, name: true } },
+            course: { select: { id: true, code: true, title: true } }
+          }
+        },
         // Recurring series (plan §8.2): a master carries the rule, an instance
         // points back at the master.
         series: { select: { id: true, date: true, rrule: true, _count: { select: { occurrences: true } } } },
@@ -84,18 +96,34 @@ export default defineApiHandler(async (event) => {
     return eventRow
   }
 
-  if (getMethod(event) === 'PUT') {
+  if (getMethod(event) === 'PUT' || getMethod(event) === 'PATCH') {
     requireStaff(user)
 
     const body = await readJsonBody(event) ?? {}
     const { title, date, lat, lng, radiusMeters } = body
+
+    // Geofence changes are manager-only and audited by the dedicated route.
+    // The general event edit must not become a side door around that control.
+    if (lat !== undefined || lng !== undefined || radiusMeters !== undefined) {
+      requireSettingsManager(user)
+    }
+
     const extras = await parseExtras(body)
 
     const existing = await prisma.event.findUnique({
       where: { id },
-      select: { audienceType: true, audienceCollegeId: true, audienceYearLevel: true, audienceSectionId: true }
+      select: {
+        audienceType: true,
+        audienceCollegeId: true,
+        audienceYearLevel: true,
+        audienceSectionId: true,
+        audienceSemesterId: true,
+        audienceCourseId: true,
+        audienceOfferingId: true
+      }
     })
     const audience = await parseAudience(prisma, body, existing ? specFromEvent(existing) : undefined)
+    const audienceFields = audienceColumns(audience, { includeEnrollment: true })
 
     const eventRow = await prisma.event.update({
       where: { id },
@@ -106,7 +134,7 @@ export default defineApiHandler(async (event) => {
         ...(lng !== undefined && { lng: parseFloat(lng) }),
         ...(radiusMeters !== undefined && { radiusMeters: parseInt(radiusMeters) }),
         ...extras,
-        ...audienceColumns(audience)
+        ...audienceFields
       },
       include: {
         creator: { select: { id: true, name: true, position: true, role: true } },
@@ -115,12 +143,21 @@ export default defineApiHandler(async (event) => {
       }
     })
 
+    await auditWrite(prisma, {
+      actor: user,
+      action: 'event_updated',
+      targetType: 'event',
+      targetId: id,
+      details: { fields: Object.keys(body) },
+      ...auditContext(event)
+    })
+
     // A rule change re-writes the series (plan §8.2); instances that already hold
     // attendance or registrations are kept and reported instead of deleted.
     if (body.rrule !== undefined) {
       if (eventRow.seriesId) throw badRequest('This is one instance of a recurring series — edit the series itself')
 
-      const template: SeriesTemplate = {
+      const template = {
         title: eventRow.title,
         lat: eventRow.lat,
         lng: eventRow.lng,
@@ -129,10 +166,7 @@ export default defineApiHandler(async (event) => {
         capacity: eventRow.capacity,
         registrationRequired: eventRow.registrationRequired,
         createdBy: eventRow.createdBy,
-        audienceType: audience.type,
-        audienceCollegeId: audience.collegeId,
-        audienceYearLevel: audience.yearLevel,
-        audienceSectionId: audience.sectionId
+        ...audienceFields
       }
 
       const rruleText = typeof body.rrule === 'string' ? body.rrule.trim() : ''

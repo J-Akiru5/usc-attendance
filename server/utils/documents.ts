@@ -669,6 +669,51 @@ export interface DocumentListFilters {
 }
 
 /**
+ * The canonical student filters a document audience selector may use. They are
+ * the same status/placement vocabulary as the student SSOT and the event
+ * audience; `semesterId`/`courseId`/`offeringId` narrow a class-targeted filing.
+ */
+export interface DocumentAudienceFilters {
+  studentStatus: string | null
+  collegeId: string | null
+  programId: string | null
+  yearLevel: number | null
+  sectionId: string | null
+  semesterId: string | null
+  courseId: string | null
+  offeringId: string | null
+  q: string | null
+}
+
+function filterText(raw: unknown): string | null {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  return value || null
+}
+
+export function parseDocumentAudienceFilters(query: Record<string, unknown>): DocumentAudienceFilters {
+  const rawYear = query.yearLevel
+  let yearLevel: number | null = null
+  if (rawYear !== undefined && rawYear !== null && rawYear !== '') {
+    yearLevel = Number(rawYear)
+    if (!Number.isInteger(yearLevel) || yearLevel < 1 || yearLevel > 6) {
+      throw badRequest('yearLevel must be a whole number between 1 and 6')
+    }
+  }
+
+  return {
+    studentStatus: filterText(query.studentStatus),
+    collegeId: filterText(query.collegeId),
+    programId: filterText(query.programId),
+    yearLevel,
+    sectionId: filterText(query.sectionId),
+    semesterId: filterText(query.semesterId),
+    courseId: filterText(query.courseId),
+    offeringId: filterText(query.offeringId),
+    q: filterText(query.q)
+  }
+}
+
+/**
  * The Prisma `where` for a browse. Pure so the route and the tests agree on
  * exactly who sees what — in particular that a public browse can never return
  * an officers-only filing, archived or not.

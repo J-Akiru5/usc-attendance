@@ -18,6 +18,20 @@ import { badRequest } from './http'
 export type SanctionType = 'monetary' | 'warning' | 'service'
 export const SANCTION_TYPES: SanctionType[] = ['monetary', 'warning', 'service']
 
+/** The fine lifecycle the list and the filters share. */
+export const FINE_STATUSES = ['unpaid', 'paid', 'waived'] as const
+export type FineStatus = typeof FINE_STATUSES[number]
+
+/** A filter value the API accepts, or null for "everything". */
+export function parseFineStatus(raw: unknown): FineStatus | null {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (!value) return null
+  if (!(FINE_STATUSES as readonly string[]).includes(value)) {
+    throw badRequest(`status must be one of ${FINE_STATUSES.join(', ')}`)
+  }
+  return value as FineStatus
+}
+
 export interface FineRule {
   absentCentavos: number
   lateCentavos: number
