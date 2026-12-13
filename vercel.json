@@ -1,14 +1,11 @@
 {
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/api/index"
-    },
-    {
-      "source": "/((?!api/).*)",
-      "destination": "/index.html"
+  "git": {
+    "deploymentEnabled": {
+      "*": false,
+      "main": true,
+      "develop": true
     }
-  ],
+  },
   "headers": [
     {
       "source": "/api/(.*)",

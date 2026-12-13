@@ -4,6 +4,8 @@ Geolocation-gated attendance tracking for University Student Council officers.
 
 Built for the **University Student Council — ISUFST Dingle Campus**.
 
+> **Roadmap:** the plan for the professional USC platform (Nuxt 4 + Nuxt UI rebuild, events calendar, analytics, notifications, fines & clearance, elections, finance, documents) is in [docs/PROFESSIONAL-SYSTEM-PLAN.md](docs/PROFESSIONAL-SYSTEM-PLAN.md). Agents: see [AGENTS.md](AGENTS.md).
+
 ## What it does
 
 One job: let an officer prove they physically showed up to an event, and let staff override that when the scanner can't be trusted or used.
@@ -17,21 +19,23 @@ One job: let an officer prove they physically showed up to an event, and let sta
 
 | Layer | Choice |
 |-------|--------|
-| Frontend | Vue 3 + Vite + TypeScript |
-| UI | Tailwind CSS |
-| State | Pinia |
-| PWA | vite-plugin-pwa (Workbox) |
-| Offline queue | idb (IndexedDB) |
+| Frontend | Nuxt 4 (Vue 3) + TypeScript |
+| UI | Nuxt UI v4 (Tailwind CSS 4) |
+| Server | Nitro routes (`server/api/`) + ported logic (`server/utils/`) |
+| Auth | `@nuxtjs/supabase` (cookie-based SSR sessions) |
 | ORM | Prisma |
 | Database / Auth | Supabase (PostgreSQL + Auth) |
-| API | Vercel Serverless Functions |
+| API | Same URLs as the legacy Vercel functions, served by Nitro (ported in P1a; the `api/` folder is gone) |
 | Hosting | Vercel |
+
+> The Nuxt rebuild runs on this branch behind its own preview URL (strangler pattern).
+> The live site at `usc.syntaxure.dev` still serves the previous Vite app from `main`.
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 24+
 - A [Supabase](https://supabase.com) project (Singapore region recommended)
 
 ### 1. Install dependencies
@@ -50,7 +54,7 @@ cp .env.example .env
 
 You'll need:
 - `SUPABASE_URL` — from your Supabase project settings
-- `SUPABASE_ANON_KEY` — public anon key
+- `SUPABASE_ANON_KEY` — public anon key (the Nuxt auth module falls back to these two; `NUXT_PUBLIC_SUPABASE_URL` / `NUXT_PUBLIC_SUPABASE_KEY` can override at runtime without a rebuild)
 - `SUPABASE_SERVICE_ROLE_KEY` — server-only, never expose to client
 - `DATABASE_URL` — session pooler connection string (port 5432)
 
@@ -59,6 +63,8 @@ You'll need:
 ```bash
 npx prisma migrate dev
 ```
+
+Migrations are additive-only — see the working agreement in [AGENTS.md](AGENTS.md).
 
 ### 4. Seed test accounts
 
@@ -83,18 +89,22 @@ This runs `prisma/seed_auth.ts`, which:
 ### 5. Start development server
 
 ```bash
-npm run dev:full
+npm run dev
 ```
 
-This runs `vercel dev`, which:
-- Proxies the Vite frontend dev server (HMR, Tailwind, etc.)
-- Executes `api/` serverless functions locally (auth, events, attendance)
-- Reads `.env` for Supabase credentials — mirrors production exactly
+This runs the Nuxt dev server (app + Nitro API routes) with HMR.
 
-For frontend-only work (styles, markup, components) where you don't need the API:
+### Other scripts
 
 ```bash
-npm run dev
+npm run lint              # ESLint
+npm run typecheck         # nuxi typecheck (app + server)
+npm run typecheck:legacy  # tsc over prisma/ scripts/ tests/ (pre-Nuxt code)
+npm test                  # Vitest — unit tests in tests/
+npm run test:e2e          # live e2e — boots nuxt dev + runs scripts/e2e/*.e2e.mts (113 checks)
+npm run build             # production build (.output; .vercel/output on Vercel)
+# WCAG 2.2 AA portal gate — see tools/a11y/README.md
+cd tools/a11y && npm ci && npx playwright install chromium && npm test
 ```
 
 ## Roles
@@ -108,32 +118,39 @@ npm run dev
 ## Project Structure
 
 ```
-├── api/                    # Vercel serverless functions
-│   ├── _lib/               # Prisma, Supabase, auth middleware
-│   ├── auth/               # Login endpoint
-│   ├── events/             # Event CRUD
-│   └── attendance/         # Check-in + CSV export
+├── app/                    # Nuxt app (public site + portal ported in P1)
+│   ├── assets/css/         # Tailwind 4 theme — USC navy/gold tokens + v3 compat layer for the frozen public pages
+│   ├── components/         # layout/ (portal shell) + ui/ (ported primitives) + portal panels
+│   ├── composables/        # useEvents, usePageContent, useCampusGuide, useGeolocation, useOfflineQueue
+│   ├── layouts/            # dashboard (portal shell) / public (frozen site) / auth
+│   ├── middleware/         # auth.global.ts — ported router guards
+│   ├── pages/              # public site + portal + auth pages
+│   └── stores/             # useState-backed stores (auth, events, duties, schedules, delegations)
+├── server/                 # Nitro API — same URLs as the old Vercel functions
+│   ├── api/                # one file per route (attendance, auth, cms, delegations, …)
+│   └── utils/              # prisma, auth, http + ported qr/signature/report/… logic
+├── tests/                  # Vitest unit tests (ported from api/_lib/*.test.ts)
 ├── prisma/
-│   └── schema.prisma       # Users, Events, Attendance tables
-├── src/
-│   ├── components/         # UI components (Button, Card, etc.)
-│   ├── composables/        # useGeolocation, useOfflineQueue
-│   ├── pages/              # Login, Dashboard, Events, CheckIn, Attendance
-│   ├── router/             # Vue Router with role guards
-│   └── stores/             # Pinia stores (auth, events)
-└── public/                 # Static assets (logo, favicon)
+│   ├── schema.prisma       # Users, Events, Attendance tables
+│   ├── migrations/         # additive-only SQL migrations
+│   └── seed_auth.ts        # Supabase Auth + Postgres sync seeder
+├── scripts/
+│   └── e2e/                # live e2e checks — npm run test:e2e (throwaway data, full cleanup)
+├── tools/
+│   ├── public-parity/      # frozen public site — 28/28 pixel + outline gate
+│   └── a11y/               # portal WCAG 2.2 AA axe gate + scanner bundle audit
+└── public/                 # Static assets (logo, favicon, officers, data)
 ```
 
 ## Deployment
 
-1. Push to GitHub
-2. Import repo in [Vercel](https://vercel.com)
-3. Set environment variables
-4. Deploy
+Push to `main` deploys the live Vite app. Branches get preview deployments on
+[Vercel](https://vercel.com) — the Nuxt branch previews at its own URL until the
+P1 cutover switches the project's framework preset to Nuxt.
 
 ```bash
-# Or deploy via CLI
-npx vercel --prod
+# Deploy via CLI (preview)
+npx vercel
 ```
 
 ## Data Integrity

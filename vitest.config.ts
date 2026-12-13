@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    include: ['api/**/*.test.ts', 'src/**/*.test.ts'],
-    environment: 'node',
-  },
+    include: ['tests/**/*.test.ts', 'app/**/*.test.ts'],
+    environment: 'node'
+  }
 })
