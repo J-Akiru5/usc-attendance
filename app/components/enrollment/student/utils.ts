@@ -15,6 +15,20 @@ export const STUDENT_STATUS_TABS = [
 export const STUDENT_STATUSES = ['active', 'inactive', 'graduated', 'transferred', 'dropped'] as const
 export const STUDENT_TYPES = ['regular', 'irregular', 'transferee'] as const
 
+/** The exact JSON body POST /api/enrollment/students accepts (codes, not ids). */
+export interface StudentCreatePayload {
+  studentNo: string
+  name: string
+  email: string
+  collegeCode: string | null
+  programCode: string | null
+  yearLevel: number | null
+  sectionName: string | null
+  status: string
+  studentType: string
+  contactNumber: string | null
+}
+
 export interface StudentProfile {
   studentNo?: string | null
   yearLevel?: number | null

@@ -2,14 +2,17 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth'
 import { useDataTable, type DataTableColumn } from '@/composables/useDataTable'
 import DataTable from '@/components/DataTable.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import EnrollmentPageHeader from '@/components/enrollment/shell/EnrollmentPageHeader.vue'
+import StudentCreateDialog from '@/components/enrollment/student/StudentCreateDialog.vue'
 import type { AcademicCollege } from '@/components/enrollment/offering/utils'
 import { apiErrorMessage, readList } from '@/components/enrollment/offering/api'
-import type { StudentRow } from '@/components/enrollment/student/utils'
+import { isEnrollmentManager } from '@/components/enrollment/shell/enrollment-ui'
+import type { StudentCreatePayload, StudentRow } from '@/components/enrollment/student/utils'
 import {
   STUDENT_STATUS_TABS,
   profileOf,
@@ -24,6 +27,11 @@ import {
 definePageMeta({ layout: 'dashboard', requiresAuth: true, roles: ['super_admin', 'staff', 'client'] })
 
 const router = useRouter()
+const auth = useAuthStore()
+
+const canCreateStudent = computed(() =>
+  isEnrollmentManager(auth.user) || auth.user?.role === 'staff'
+)
 
 const columns: DataTableColumn[] = [
   { key: 'name', label: 'Student' },
@@ -38,6 +46,18 @@ const columns: DataTableColumn[] = [
 
 const colleges = ref<AcademicCollege[]>([])
 const referenceError = ref('')
+
+const createDialogOpen = ref(false)
+const createBusy = ref(false)
+const createError = ref('')
+const createNotice = ref('')
+
+interface CreatedStudent {
+  id: string
+  studentNo: string
+  name: string
+  email: string
+}
 
 async function fetchStudents(query: Record<string, string>) {
   const status = query.status ?? ''
@@ -181,6 +201,28 @@ function saveView(name: string) {
   })
 }
 
+function openCreateStudent() {
+  createError.value = ''
+  createNotice.value = ''
+  createDialogOpen.value = true
+}
+
+async function createStudent(payload: StudentCreatePayload) {
+  if (createBusy.value) return
+  createBusy.value = true
+  createError.value = ''
+  try {
+    const created = await api.post<CreatedStudent>('/enrollment/students', payload)
+    createDialogOpen.value = false
+    createNotice.value = `${created.name} (${created.studentNo}) was added to the student list.`
+    await table.refresh()
+  } catch (err: unknown) {
+    createError.value = apiErrorMessage(err, 'create the student')
+  } finally {
+    createBusy.value = false
+  }
+}
+
 const filterInput = 'h-10 rounded-lg border border-line bg-white px-2 text-sm text-ink'
 </script>
 
@@ -189,10 +231,20 @@ const filterInput = 'h-10 rounded-lg border border-line bg-white px-2 text-sm te
     <EnrollmentPageHeader
       title="Students"
       description="The canonical student list used by enrollment, events, attendance, fines and clearance. Graduated students appear under Alumni; transferees carry their previous-school credits."
-    />
+    >
+      <template #actions>
+        <Button v-if="canCreateStudent" variant="gold" @click="openCreateStudent">
+          New student
+        </Button>
+      </template>
+    </EnrollmentPageHeader>
 
     <div v-if="referenceError" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
       {{ referenceError }}
+    </div>
+
+    <div v-if="createNotice" class="rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm text-success" role="status">
+      {{ createNotice }}
     </div>
 
     <div class="flex flex-wrap gap-1 border-b border-line" role="tablist" aria-label="Filter students by status">
@@ -393,5 +445,14 @@ const filterInput = 'h-10 rounded-lg border border-line bg-white px-2 text-sm te
         </template>
       </DataTable>
     </div>
+
+    <StudentCreateDialog
+      :open="createDialogOpen"
+      :colleges="colleges"
+      :busy="createBusy"
+      :error="createError"
+      @close="createDialogOpen = false"
+      @submit="createStudent"
+    />
   </div>
 </template>

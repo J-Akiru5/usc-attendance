@@ -180,7 +180,57 @@ export interface StudentImportData {
   statusChanged: boolean
 }
 
-const STUDENT_IMPORT_COLUMNS = ['studentno', 'name', 'email', 'collegecode', 'programcode', 'yearlevel', 'sectionname', 'status', 'studenttype', 'contactnumber']
+export const STUDENT_IMPORT_COLUMNS = ['studentno', 'name', 'email', 'collegecode', 'programcode', 'yearlevel', 'sectionname', 'status', 'studenttype', 'contactnumber']
+
+/** The JSON field names the single-student create endpoint accepts, in sheet-column form. */
+const STUDENT_CREATE_FIELDS = {
+  studentNo: 'studentno',
+  name: 'name',
+  email: 'email',
+  collegeCode: 'collegecode',
+  programCode: 'programcode',
+  yearLevel: 'yearlevel',
+  sectionName: 'sectionname',
+  status: 'status',
+  studentType: 'studenttype',
+  contactNumber: 'contactnumber'
+} as const
+
+export type StudentCreateField = keyof typeof STUDENT_CREATE_FIELDS
+
+function createCell(value: unknown, field: StudentCreateField): string {
+  if (value === undefined || value === null) return ''
+  if (typeof value === 'string') return value.trim()
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  throw badRequest(`${field} must be a text or number value`)
+}
+
+/**
+ * Turn one JSON create request into the documented one-row student import
+ * table. The create route reuses `validateStudentImport`, so codes, names,
+ * emails, placement and status follow exactly the same rules as a CSV/XLSX
+ * import; unknown fields are refused rather than silently ignored.
+ */
+export function buildStudentCreateTable(body: unknown): ImportTable {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw badRequest('Send a JSON object with the student fields')
+  }
+
+  const record = body as Record<string, unknown>
+  const allowed = new Set<string>(Object.keys(STUDENT_CREATE_FIELDS))
+  const unknown = Object.keys(record).filter(field => !allowed.has(field))
+  if (unknown.length > 0) throw badRequest(`Unknown field(s): ${unknown.join(', ')}`)
+
+  const values: Record<string, string> = {}
+  for (const [field, column] of Object.entries(STUDENT_CREATE_FIELDS)) {
+    values[column] = createCell(record[field], field as StudentCreateField)
+  }
+
+  return {
+    headers: [...STUDENT_IMPORT_COLUMNS],
+    rows: [{ row: 1, values }]
+  }
+}
 
 function findProgram(
   code: string,
