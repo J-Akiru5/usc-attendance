@@ -5,6 +5,7 @@ import {
   EXPORT_COLUMNS,
   MAX_STUDENT_PHOTO_BYTES,
   buildCsvDocument,
+  buildStudentCreateTable,
   csvExportField,
   describeImportRow,
   exportFileName,
@@ -298,6 +299,65 @@ describe('student import', () => {
     ]), studentContext())
     const label = describeImportRow(preview.rows[0]!)
     expect(label).toContain('2024-0001')
+  })
+})
+
+describe('staff single-student create payload', () => {
+  it('builds the documented one-row import table from the JSON fields', () => {
+    const table = buildStudentCreateTable({
+      studentNo: ' 2024-0002 ',
+      name: 'Maria Santos',
+      email: 'MARIA@example.invalid',
+      collegeCode: 'CICT',
+      programCode: 'BSIT',
+      yearLevel: 1,
+      sectionName: 'BSIT 1-A',
+      status: 'active',
+      studentType: 'regular',
+      contactNumber: '+63 912 345 6789'
+    })
+
+    expect(table.headers).toEqual(STUDENT_HEADERS.map(header => header.toLowerCase()))
+    expect(table.rows).toHaveLength(1)
+    expect(table.rows[0]!.values).toEqual({
+      studentno: '2024-0002',
+      name: 'Maria Santos',
+      email: 'MARIA@example.invalid',
+      collegecode: 'CICT',
+      programcode: 'BSIT',
+      yearlevel: '1',
+      sectionname: 'BSIT 1-A',
+      status: 'active',
+      studenttype: 'regular',
+      contactnumber: '+63 912 345 6789'
+    })
+
+    const preview = validateStudentImport(table, studentContext({ allowNew: true, students: [], emails: [] }))
+    expect(preview.rows[0]!.action).toBe('create')
+    expect(preview.rows[0]!.data).toMatchObject({
+      userId: null,
+      studentNo: '2024-0002',
+      email: 'maria@example.invalid',
+      yearLevel: 1,
+      sectionId: 'sec-1'
+    })
+  })
+
+  it('refuses unknown fields, non-object bodies and non-text values', () => {
+    expectHttpError(
+      () => buildStudentCreateTable({ studentNo: '2024-0002', nickname: 'M' }),
+      400,
+      'Unknown field'
+    )
+    expectHttpError(() => buildStudentCreateTable([]), 400, 'JSON object')
+    expectHttpError(
+      () => buildStudentCreateTable({ studentNo: { value: '2024-0002' } }),
+      400,
+      'studentNo'
+    )
+
+    const missing = buildStudentCreateTable({ studentNo: '2024-0002' })
+    expect(missing.rows[0]!.values).toMatchObject({ name: '', email: '', yearlevel: '', contactnumber: '' })
   })
 })
 
